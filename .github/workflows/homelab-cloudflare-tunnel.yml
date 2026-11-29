@@ -25,11 +25,12 @@ on:
           - normal
           - kube
       vm_target:
-        description: "VM / node for the connector"
+        description: "Where the connector runs (devops is for normal mode only)"
         required: true
         type: choice
-        default: k8s-w1
+        default: devops
         options:
+          - devops
           - k8s-w1
           - k8s-w2
 
@@ -99,3 +100,4 @@ jobs:
       - name: Clean up old toolbox images
         if: always()
         run: docker image prune -af --filter "until=72h" || true
+q

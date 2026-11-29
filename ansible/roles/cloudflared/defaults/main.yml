@@ -16,7 +16,6 @@ cloudflared_routes:
 
 # ---- Tunnel ----
 cloudflared_tunnel_name: homelab
-cloudflared_vm_id: 101                     # where the connector container runs
 cloudflared_vm_user: ubuntu
 cloudflared_image: cloudflare/cloudflared:latest
 cloudflared_memory: 128m

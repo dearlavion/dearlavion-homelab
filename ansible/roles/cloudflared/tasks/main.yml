@@ -2,4 +2,4 @@
 # Not used directly: playbook/tunnel.yml calls api.yml, connector.yml or verify.yml.
 - name: Choose the part to run
   ansible.builtin.fail:
-    msg: "Use include_role with tasks_from: api | connector | verify."
+    msg: "Use include_role with tasks_from: api | check_routes | connector | kube | verify."

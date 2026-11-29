@@ -1,0 +1,20 @@
+---
+# Runs on the connector VM, before anything changes in Cloudflare.
+- name: Reach the route addresses
+  block:
+    - name: Request each route address
+      ansible.builtin.uri:
+        url: "{{ item.service }}"
+        status_code: [200, 301, 302, 401, 403]
+        follow_redirects: none
+        timeout: 10
+      loop: "{{ cloudflared_routes }}"
+      loop_control:
+        label: "{{ item.service }}"
+  rescue:
+    - name: A route address cannot be reached
+      ansible.builtin.fail:
+        msg: >-
+          ERROR: {{ vm_name }} cannot reach a tunnel route address
+          ({{ cloudflared_routes | map(attribute='service') | join(', ') }}). Check that the app is
+          running there. Nothing was changed in Cloudflare.

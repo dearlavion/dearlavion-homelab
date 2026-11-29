@@ -7,18 +7,32 @@ Playbook: `ansible/playbook/tunnel.yml`, role: `ansible/roles/cloudflared/`
 Browser ──HTTPS──► Cloudflare (DNS + certificate + optional login)
                        │  tunnel: opened OUTWARD by the connector, so no router ports
                        ▼
-        k8s-w1 (192.168.8.101): cloudflared container ─► security-ui :8080 (nginx) ─► auth-service :9081
+        devops (.103): cloudflared container ─► k8s-w1 (.101): security-ui :8080 (nginx) ─► auth-service :9081
 ```
 
 Nothing is opened on your router. HTTPS is Cloudflare's certificate (automatic and free).
 The diagram shows `deploy_mode=normal`, which serves the live site.
+
+## Moving the connector from k8s-w1 to devops
+Same tunnel and same route, so the two connectors can run side by side while you switch.
+
+1. Run **homelab-cloudflare-tunnel**: `apply`, `normal`, `devops`.
+2. Confirm the new connector registered: `ssh ubuntu@192.168.8.103 'sudo docker logs --tail 30 cloudflared'`
+   shows `Registered tunnel connection`. (A passing run is not enough: the old connector also answers.)
+3. Stop the old one: `ssh ubuntu@192.168.8.101 'sudo docker stop cloudflared'`.
+4. Check the site in a private window, and run the workflow with `status`.
+   To go back: `ssh ubuntu@192.168.8.101 'sudo docker start cloudflared'`.
+5. Once stable: `ssh ubuntu@192.168.8.101 'sudo docker rm cloudflared'`.
+
+Do not run `apply` with `vm_target=k8s-w1` afterwards: it would start the old connector again.
+Rebuilding the `devops` VM removes the connector: run `apply` again.
 
 ## Deploy mode: normal or kube
 
 | Option | Choices | Default |
 |---|---|---|
 | `deploy_mode` | `normal`, `kube` | `normal` |
-| `vm_target` | `k8s-w1`, `k8s-w2` | `k8s-w1` |
+| `vm_target` | `devops` (normal only), `k8s-w1`, `k8s-w2` | `devops` |
 
 | | `normal` | `kube` |
 |---|---|---|
@@ -98,7 +112,7 @@ Commit and push the homelab changes to `dev` first. Then run, one after the othe
 2. **homelab-frontend → `security-ui`**: installs the hardened nginx config (see below).
 3. **homelab-cloudflare-tunnel → `apply`**: creates the tunnel `homelab`, its route
    `security.travelbesty.store → http://192.168.8.101:8080`, the DNS record (CNAME, proxied), starts the
-   `cloudflared` container on k8s-w1, then checks the tunnel is healthy and the public URL answers.
+   `cloudflared` container on `devops` (default), then checks the tunnel is healthy and the public URL answers.
 
 First run of any workflow also builds the toolbox image (a new collection was added), which takes a few minutes.
 
@@ -144,7 +158,7 @@ Run **homelab-cloudflare-tunnel → apply**. The DNS record and route are create
 |---|---|
 | `zone ... is 'pending'` in the run | Nameservers not switched yet. Finish Part 1 step 3 and wait for **Active**. |
 | `401`/`403` from the Cloudflare API in the run | Token missing a permission or scoped to the wrong zone. Recreate it as in Part 1 step 5. |
-| Browser: **Error 1033** | The tunnel is not connected. On k8s-w1: `sudo docker logs --tail 30 cloudflared`. |
+| Browser: **Error 1033** | The tunnel is not connected. On the connector VM (`devops`): `sudo docker logs --tail 30 cloudflared`. |
 | Browser: **502 Bad gateway** | The UI is down or the route points to the wrong address. `sudo docker ps` on k8s-w1; `curl -I http://127.0.0.1:8080`. |
 | Browser: **404** from Cloudflare | The hostname is not in `cloudflared_routes`. Add it and apply again. |
 | Page loads but login loops or fails | Auth service not redeployed with the secure cookie, or `security` missing in `CUSTOMERS`. Redeploy the auth service. |
@@ -152,9 +166,12 @@ Run **homelab-cloudflare-tunnel → apply**. The DNS record and route are create
 | **429** / `503` on login | The rate limit. Wait a minute. |
 | Works on the LAN `http://192.168.8.101:8080` but cannot log in | Expected: Secure cookies are not kept over plain HTTP. Use the `https://` name. |
 
-Commands on k8s-w1 (`ssh ubuntu@192.168.8.101`):
+Commands (the UI is on `k8s-w1`: `ssh ubuntu@192.168.8.101`; cloudflared is on `devops`: `ssh ubuntu@192.168.8.103`):
 ```bash
+# on devops
 sudo docker ps
 sudo docker logs --tail 30 cloudflared
+# on k8s-w1
+sudo docker ps
 sudo docker logs --tail 30 security-ui
 ```
