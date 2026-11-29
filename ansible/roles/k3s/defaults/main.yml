@@ -31,4 +31,14 @@ k3s_server_extra_args: ""                  # e.g. "--disable traefik" to drop th
 k3s_node_token_file: /var/lib/rancher/k3s/server/node-token
 k3s_ready_retries: 30
 k3s_ready_delay: 10
+k3s_reboot_timeout: 300                   # prepare_node: seconds to wait for the VM to come back
+# prepare_node=remove-docker uninstalls these if present (Ubuntu's packages and Docker's own)
+k3s_docker_packages:
+  - docker.io
+  - docker-ce
+  - docker-ce-cli
+  - docker-ce-rootless-extras
+  - docker-buildx-plugin
+  - docker-compose-plugin
+  - docker-compose-v2
 k3s_drain_timeout: 120s               # redeploy of a worker

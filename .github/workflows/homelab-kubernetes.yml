@@ -45,8 +45,16 @@ on:
           - all-workers
           - k8s-cp
           - all
+      prepare_node:
+        description: "install only: remove Docker from NEW workers before joining (reboots them)"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - remove-docker
       confirm:
-        description: "restart/redeploy: type the action (restart or redeploy) to confirm"
+        description: "Type to confirm: restart, redeploy or remove-docker"
         required: false
         type: string
         default: ""
@@ -109,6 +117,7 @@ jobs:
             -e WORKERS='${{ inputs.workers }}' \
             -e K3S_TARGET='${{ inputs.target }}' \
             -e CONFIRM \
+            -e PREPARE_NODE='${{ inputs.prepare_node }}' \
             -e TF_VAR_net_prefix='${{ vars.NET_PREFIX }}' \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             "$IMAGE:$TOOLBOX_TAG" \

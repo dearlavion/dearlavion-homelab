@@ -20,6 +20,7 @@ ACTION="${ACTION:-}"            # kubernetes and tunnel playbooks
 CONTROLLER="${CONTROLLER:-}"    # kubernetes playbook
 WORKERS="${WORKERS:-}"          # kubernetes playbook
 CONFIRM="${CONFIRM:-}"          # kubernetes playbook (redeploy)
+PREPARE_NODE="${PREPARE_NODE:-}"  # kubernetes playbook (install)
 # kubernetes restart/redeploy sends its target in K3S_TARGET (TARGET belongs to the infra playbook)
 if [ "$PLAYBOOK" = kubernetes ]; then TARGET="${K3S_TARGET:-}"; fi
 
@@ -43,6 +44,7 @@ EXTRA_VARS=$(jq -nc \
   --arg controller "$CONTROLLER" \
   --arg workers "$WORKERS" \
   --arg confirm "$CONFIRM" \
+  --arg prepare_node "$PREPARE_NODE" \
   --arg key "${VM_EXTRA_SSH_KEY:-}" \
   --argjson upgrade "${PVE_FULL_UPGRADE:-false}" \
   --argjson destroy "${ALLOW_DESTROY:-false}" \
@@ -58,6 +60,7 @@ EXTRA_VARS=$(jq -nc \
      controller: $controller,
      workers: $workers,
      confirm: $confirm,
+     prepare_node: $prepare_node,
      infra_tf_state_path: "/state/terraform.tfstate",
      infra_tf_token_file: "/state/pve-token.auto.tfvars",
      infra_full_upgrade: $upgrade,

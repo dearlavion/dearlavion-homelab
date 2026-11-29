@@ -9,7 +9,8 @@ Playbook: `ansible/playbook/kubernetes.yml`, role: `ansible/roles/k3s/`
 | `controller` | `k8s-cp` | `k8s-cp` |
 | `workers` (install, status) | `k8s-w2`, `k8s-w1`, `all` | `k8s-w2` |
 | `target` (restart, redeploy) | `k8s-w2`, `k8s-w1`, `all-workers`, `k8s-cp`, `all` | `k8s-w2` |
-| `confirm` (restart, redeploy) | type `restart` or `redeploy`, matching the action | empty |
+| `prepare_node` (install) | `none`, `remove-docker` | `none` |
+| `confirm` | `restart` or `redeploy` (matching the action), or `remove-docker` | empty |
 
 `install` sets up the controller (if needed) and the selected workers. It never removes a worker
 that you did not select. `status` checks that the controller and the selected workers are `Ready`,
@@ -31,6 +32,27 @@ It ships with containerd, flannel networking, CoreDNS, Traefik (ingress), and me
 k8s-w1 is left out at first because it runs the auth containers in Docker, and Docker's firewall
 rules can break pod networking. Move the services off it before joining it. `install` stops for a
 worker that has not joined yet and is running Docker containers (stopped containers are not detected).
+
+## Adding a worker that ran Docker (`prepare_node=remove-docker`)
+Run `install` with the worker (for example `k8s-w1`), `prepare_node` = `remove-docker`, and type
+`remove-docker` in `confirm`.
+
+**First:** move the apps off that VM and verify them. Back up anything you need, including data inside
+stopped containers. The VM **reboots**, so make sure nothing else on it is needed meanwhile.
+
+For each selected worker **without** the k3s agent, it:
+1. stops, removing nothing, if a container is running or Docker cannot be queried;
+2. lists containers, images and volumes in the run log;
+3. removes stopped containers and unused images;
+4. disables Docker and its socket, and uninstalls the packages (not purged: `/var/lib/docker`,
+   including volumes, stays on disk);
+5. reboots, then joins the worker as usual and checks that it is `Ready`.
+
+Workers that already have the agent, and the control plane, are not prepared. If a run fails part
+way, fix the cause and run it again with the same fields. Removed containers and images are not restored.
+
+Afterwards run `status` with `workers=all`, and test traffic between pods on different workers:
+`Ready` does not prove pod networking works. Docker-mode (`normal`) deploys to that VM are then blocked.
 
 ## Restart and redeploy
 Both only run when `confirm` is exactly the chosen action (lowercase, no spaces). Otherwise the run

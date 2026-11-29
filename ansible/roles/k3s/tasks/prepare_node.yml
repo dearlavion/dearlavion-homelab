@@ -1,0 +1,136 @@
+---
+# prepare_node=remove-docker (opt-in, action=install). Runs on a selected worker, as root, BEFORE it
+# joins. It never stops a running container. Workers that already have the k3s agent are skipped.
+- name: Has this worker already joined?
+  ansible.builtin.stat:
+    path: /etc/systemd/system/k3s-agent.service
+  register: k3s_prepare_unit
+
+- name: Skip a worker that already has the k3s agent
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} already has the k3s agent: Docker preparation skipped, nothing removed."
+  when: k3s_prepare_unit.stat.exists
+
+- name: Prepare a new worker
+  when: not k3s_prepare_unit.stat.exists
+  block:
+    # Everything that could block the run is checked before anything is removed.
+    - name: Check the k3s install script can be downloaded
+      ansible.builtin.get_url:
+        url: "{{ k3s_install_script_url }}"
+        dest: "{{ k3s_install_script }}"
+        mode: "0755"
+
+    - name: Where is Docker?
+      ansible.builtin.shell: command -v docker || true
+      register: k3s_prepare_docker
+      changed_when: false
+
+    - name: A snap install of Docker is not handled here
+      ansible.builtin.assert:
+        that: not k3s_prepare_docker.stdout.startswith('/snap/')
+        fail_msg: >-
+          ERROR: {{ inventory_hostname }} has Docker installed with snap. Remove it by hand, reboot,
+          then run install again. Nothing was changed.
+        quiet: true
+
+    - name: Look at and remove Docker
+      when: k3s_prepare_docker.stdout | length > 0
+      block:
+        # If this fails (daemon unreachable) the run stops: we cannot tell what is running.
+        - name: List running containers
+          ansible.builtin.command:
+            argv: [docker, ps, --format, "{% raw %}{{.Names}}{% endraw %}"]
+          register: k3s_prepare_running
+          changed_when: false
+          failed_when: false
+
+        - name: Docker must answer
+          ansible.builtin.assert:
+            that: k3s_prepare_running.rc == 0
+            fail_msg: >-
+              ERROR: Docker is installed on {{ inventory_hostname }} but does not answer, so running
+              containers cannot be checked. Details: {{ k3s_prepare_running.stderr }}. Nothing was removed.
+            quiet: true
+
+        - name: Stop if any container is running
+          ansible.builtin.assert:
+            that: k3s_prepare_running.stdout | length == 0
+            fail_msg: >-
+              ERROR: {{ inventory_hostname }} has running containers
+              ({{ k3s_prepare_running.stdout_lines | join(', ') }}). Move those apps elsewhere,
+              verify them, then run again. Nothing was removed.
+            quiet: true
+
+        - name: List what is on this VM
+          ansible.builtin.shell: |
+            set -e
+            echo '== containers'
+            docker ps -a --format 'table {% raw %}{{.Names}}\t{{.Image}}\t{{.Status}}{% endraw %}'
+            echo '== images'
+            docker images
+            echo '== volumes (kept)'
+            docker volume ls
+          register: k3s_prepare_inventory
+          changed_when: false
+
+        - name: Show what is on this VM
+          ansible.builtin.debug:
+            var: k3s_prepare_inventory.stdout_lines
+
+        - name: Find stopped containers
+          ansible.builtin.command: docker ps -aq --filter status=created --filter status=exited --filter status=dead
+          register: k3s_prepare_stopped
+          changed_when: false
+
+        # No -f and no -v: a running container cannot be removed, and volumes stay.
+        - name: Remove stopped containers
+          ansible.builtin.command: docker rm {{ k3s_prepare_stopped.stdout_lines | join(' ') }}
+          when: k3s_prepare_stopped.stdout_lines | length > 0
+
+        - name: Remove unused images
+          ansible.builtin.command: docker image prune -af
+
+        - name: Check again that nothing started meanwhile
+          ansible.builtin.command: docker ps -q
+          register: k3s_prepare_late
+          changed_when: false
+
+        - name: Stop if a container appeared
+          ansible.builtin.assert:
+            that: k3s_prepare_late.stdout | length == 0
+            fail_msg: >-
+              ERROR: a container started on {{ inventory_hostname }} during preparation. Docker was
+              not uninstalled and the node was not joined.
+            quiet: true
+
+        # The socket would start Docker again on the next "docker" command.
+        - name: Disable and stop Docker and its socket
+          ansible.builtin.command: systemctl disable --now docker.socket docker.service
+          register: k3s_prepare_disable
+          failed_when: false
+
+        # "remove", not "purge": /var/lib/docker (volumes) stays on disk.
+        - name: Uninstall Docker
+          ansible.builtin.apt:
+            name: "{{ k3s_docker_packages }}"
+            state: absent
+
+        - name: Is a docker command still there?
+          ansible.builtin.shell: hash -r; command -v docker || true
+          register: k3s_prepare_left
+          changed_when: false
+
+        - name: Docker must be gone
+          ansible.builtin.assert:
+            that: k3s_prepare_left.stdout | length == 0
+            fail_msg: >-
+              ERROR: docker is still at {{ k3s_prepare_left.stdout }} on {{ inventory_hostname }}
+              (installed some other way?). Docker was disabled; the node was not joined.
+            quiet: true
+
+    # Always, also when Docker is already gone: a re-run after a half-finished one still reboots.
+    - name: Reboot to clear Docker's firewall rules
+      ansible.builtin.reboot:
+        reboot_timeout: "{{ k3s_reboot_timeout }}"
+        msg: Reboot before joining k3s

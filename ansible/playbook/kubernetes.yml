@@ -9,6 +9,9 @@
 # is needed. Idempotent: install can be re-run with another worker to add it. Workers that are not
 # selected are left as they are (never removed).
 #
+# -e prepare_node=remove-docker -e confirm=remove-docker  (install only) removes Docker from NEW
+#   workers before they join, then reboots them. It stops if a container is running.
+#
 # restart / redeploy use -e target=k8s-cp|k8s-w1|k8s-w2|all-workers|all instead of workers:
 #   Both need -e confirm=<the operation> (confirm=restart or confirm=redeploy).
 #   restart   restarts the k3s service (not the VM), control plane first, workers one at a time.
@@ -30,6 +33,7 @@
     _workers: "{{ workers | default(k3s_default_workers, true) }}"
     _worker_names: "{{ k3s_workers.keys() | list if _workers == 'all' else [_workers] }}"
     _maintenance: "{{ _operation in ['restart', 'redeploy'] }}"
+    _prepare_node: "{{ prepare_node | default('none', true) }}"
     _target: "{{ target | default('', true) }}"
     _target_workers: >-
       {{ k3s_workers.keys() | list if _target in ['all', 'all-workers']
@@ -56,6 +60,23 @@
           {{ k3s_workers.keys() | list + ['all'] }}.
           Got controller='{{ _controller }}', workers='{{ _workers }}'.
         quiet: true
+
+    - name: Check prepare_node
+      ansible.builtin.assert:
+        that: _prepare_node in ['none', 'remove-docker']
+        fail_msg: "prepare_node must be none or remove-docker. Got '{{ _prepare_node }}'."
+        quiet: true
+
+    - name: remove-docker only goes with install, and must be confirmed
+      ansible.builtin.assert:
+        that:
+          - _operation == 'install'
+          - confirm | default('') == 'remove-docker'
+        fail_msg: >-
+          ERROR: prepare_node=remove-docker needs action=install and remove-docker typed in the
+          "confirm" field. Nothing was changed.
+        quiet: true
+      when: _prepare_node == 'remove-docker'
 
     - name: Check the target
       ansible.builtin.assert:
@@ -166,6 +187,12 @@
       vars:
         k3s_role_label: worker
         k3s_vm_name: "{{ inventory_hostname }}"
+
+    - name: Remove Docker from a new worker (opt-in)
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: prepare_node
+      when: operation == 'install' and prepare_node | default('none', true) == 'remove-docker'
 
     - name: Install the agent
       ansible.builtin.include_role:
