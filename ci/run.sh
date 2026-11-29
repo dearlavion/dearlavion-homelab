@@ -14,8 +14,8 @@ fi
 TARGET="${TARGET:-infra}"       # infra playbook
 SERVICE="${SERVICE:-}"          # services playbook
 APP="${APP:-}"                  # frontend playbook
-VM_TARGET="${VM_TARGET:-}"      # services and frontend playbooks
-DEPLOY_MODE="${DEPLOY_MODE:-}"  # services and frontend playbooks
+VM_TARGET="${VM_TARGET:-}"      # services, frontend and tunnel playbooks
+DEPLOY_MODE="${DEPLOY_MODE:-}"  # services, frontend and tunnel playbooks
 ACTION="${ACTION:-}"            # kubernetes and tunnel playbooks
 CONTROLLER="${CONTROLLER:-}"    # kubernetes playbook
 WORKERS="${WORKERS:-}"          # kubernetes playbook

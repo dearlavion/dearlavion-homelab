@@ -34,3 +34,16 @@
   loop: "{{ cloudflared_public.results }}"
   loop_control:
     label: "{{ item.item.hostname }}"
+
+# The kube test hostname must be behind Cloudflare Access: a plain 200 means anyone can open it.
+- name: The test hostname must not be open to everyone
+  ansible.builtin.assert:
+    that: item.status != 200
+    fail_msg: >-
+      ERROR: https://{{ item.item.hostname }}/ answered HTTP 200 with no login, so it is PUBLIC right now.
+      Add it to Cloudflare Access (docs/tunnel.md). This failure does not take the address down.
+    quiet: true
+  loop: "{{ cloudflared_public.results }}"
+  loop_control:
+    label: "{{ item.item.hostname }}"
+  when: deploy_mode | default('normal', true) == 'kube'

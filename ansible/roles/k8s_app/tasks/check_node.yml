@@ -1,0 +1,30 @@
+---
+# Runs on the control plane. Changes nothing. Needs: k8s_node.
+- name: Is k3s running here?
+  ansible.builtin.command: systemctl is-active k3s
+  register: k8s_app_k3s
+  changed_when: false
+  failed_when: false
+
+- name: The control plane must be running
+  ansible.builtin.assert:
+    that: k8s_app_k3s.stdout == 'active'
+    fail_msg: >-
+      ERROR: k3s is not running on the control plane. Run homelab-kubernetes (status, then restart
+      or install). Nothing was changed.
+    quiet: true
+
+- name: Look up the target node
+  ansible.builtin.command: >-
+    k3s kubectl get node {{ k8s_node }} --ignore-not-found
+    -o jsonpath={.status.conditions[?(@.type=="Ready")].status}
+  register: k8s_app_node
+  changed_when: false
+
+- name: The target node must be in the cluster and Ready
+  ansible.builtin.assert:
+    that: k8s_app_node.stdout == 'True'
+    fail_msg: >-
+      ERROR: {{ k8s_node }} is {{ 'not Ready' if k8s_app_node.stdout else 'not part of the cluster' }}.
+      Join it with homelab-kubernetes (install), or pick another vm_target. Nothing was changed.
+    quiet: true

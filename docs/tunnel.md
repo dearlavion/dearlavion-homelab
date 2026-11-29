@@ -11,7 +11,39 @@ Browser ──HTTPS──► Cloudflare (DNS + certificate + optional login)
 ```
 
 Nothing is opened on your router. HTTPS is Cloudflare's certificate (automatic and free).
-Docker only: no Kubernetes involved.
+The diagram shows `deploy_mode=normal`, which serves the live site.
+
+## Deploy mode: normal or kube
+
+| Option | Choices | Default |
+|---|---|---|
+| `deploy_mode` | `normal`, `kube` | `normal` |
+| `vm_target` | `k8s-w1`, `k8s-w2` | `k8s-w1` |
+
+| | `normal` | `kube` |
+|---|---|---|
+| Connector | Docker container on `vm_target` | 1 pod on node `vm_target`, namespace `dearlavion` |
+| Tunnel | `homelab` | `homelab-k8s` (separate) |
+| Hostname | `security.travelbesty.store` | `security-k8s.travelbesty.store` (test) |
+| Goes to | `192.168.8.101:8080` (Docker UI) | `security-ui` Service in the cluster |
+
+- `normal` is refused on a k3s node. Its route always points to the Docker UI on `k8s-w1`, whatever
+  VM runs the connector.
+- `kube` needs the UI deployed with `deploy_mode=kube`. It never changes the live hostname.
+- For `status`, pick the same `deploy_mode` you applied. `vm_target` is not used by `status`.
+
+### Before the first `kube` apply
+1. **Add `security-k8s.travelbesty.store` to Cloudflare Access first** (Part 4 shows how; use this
+   hostname). It is a superadmin UI. If the run finds it answering without a login it fails, but it
+   is already public by then. A passing check does not prove your Access policy is right: test in a
+   private window.
+2. To test login, add `https://security-k8s.travelbesty.store` to `auth_service_frontend_origins`
+   (comma-separated) and redeploy auth with `deploy_mode=kube`.
+
+To take the test address down: remove the `homelab-k8s` tunnel and its DNS record in Cloudflare, and
+on `k8s-cp` run `sudo k3s kubectl delete deployment/cloudflared secret/cloudflared-token -n dearlavion`.
+Moving the live hostname to the cluster is not covered yet: do not just add it to the kube routes,
+because a later `normal` apply would point it back.
 
 ---
 

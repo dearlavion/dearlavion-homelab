@@ -21,6 +21,18 @@ cloudflared_vm_user: ubuntu
 cloudflared_image: cloudflare/cloudflared:latest
 cloudflared_memory: 128m
 
+# ---- deploy_mode=kube ----
+# A SEPARATE tunnel: connectors of one tunnel share its routes and traffic, and the Docker connector
+# cannot resolve cluster service names. So the live site (above) is not touched by kube mode.
+# This is a TEST hostname for a superadmin UI: add it to Cloudflare Access BEFORE the first apply.
+cloudflared_kube_tunnel_name: homelab-k8s
+cloudflared_kube_routes:
+  - hostname: security-k8s.travelbesty.store
+    service: http://security-ui.dearlavion.svc.cluster.local:80
+cloudflared_kube_memory_request: 32Mi
+cloudflared_kube_memory_limit: 128Mi
+cloudflared_metrics_port: 2000
+
 # ---- API access (secret from the CI container's environment) ----
 # Token permissions: Account > Cloudflare Tunnel: Edit; Zone > DNS: Edit; Zone > Zone: Read.
 cloudflared_api: https://api.cloudflare.com/client/v4

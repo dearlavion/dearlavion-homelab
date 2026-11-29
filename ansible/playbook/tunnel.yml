@@ -6,6 +6,118 @@
 #   ... -e operation=status        # look only, change nothing
 #
 # Routes (hostname -> UI): roles/cloudflared/defaults/main.yml. Prerequisites: docs/tunnel.md.
+#
+# -e deploy_mode=normal  Docker connector on vm_target (default; refused on a k3s node). Tunnel "homelab".
+# -e deploy_mode=kube    connector pod on node vm_target. SEPARATE tunnel and test hostname.
+# -e vm_target=k8s-w1|k8s-w2 (default k8s-w1)
+# All VM / cluster checks run BEFORE anything is changed in Cloudflare.
+
+- name: Choose the target
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/cloudflared/defaults/main.yml"
+
+  vars:
+    _mode: "{{ deploy_mode | default('normal', true) }}"
+    _vm_target: "{{ vm_target | default('k8s-w1', true) }}"
+    _vm_ids: {k8s-w1: 101, k8s-w2: 102}
+
+  tasks:
+    - name: Check the operation, mode, target, network prefix and API token
+      ansible.builtin.assert:
+        that:
+          - operation | default('') in ['apply', 'status']
+          - _mode in ['normal', 'kube']
+          - _vm_target in _vm_ids
+          - cloudflared_net_prefix | length > 0
+          - cloudflared_api_token | length > 0
+        fail_msg: >-
+          Pass -e operation=apply|status (deploy_mode=normal|kube, vm_target=k8s-w1|k8s-w2), set
+          TF_VAR_net_prefix (e.g. 192.168.8) and CLOUDFLARE_API_TOKEN. Got operation='{{ operation | default('') }}',
+          deploy_mode='{{ _mode }}', vm_target='{{ _vm_target }}', net prefix='{{ cloudflared_net_prefix }}',
+          token {{ 'set' if cloudflared_api_token | length > 0 else 'EMPTY' }}.
+        quiet: true
+
+    - name: normal - add the connector VM
+      ansible.builtin.add_host:
+        name: cloudflared-vm
+        groups: cloudflared_target
+        ansible_host: "{{ cloudflared_net_prefix }}.{{ _vm_ids[_vm_target] }}"
+        ansible_user: "{{ cloudflared_vm_user }}"
+        vm_name: "{{ _vm_target }}"
+      when: _mode == 'normal' and operation == 'apply'
+
+    - name: kube - add the control plane (kubectl runs there)
+      ansible.builtin.add_host:
+        name: k8s-control-plane
+        groups: kube_control_plane
+        ansible_host: "{{ cloudflared_net_prefix }}.100"
+        ansible_user: ubuntu
+        k8s_node: "{{ _vm_target }}"
+      when: _mode == 'kube'
+
+- name: Check the connector VM (normal)
+  hosts: cloudflared_target
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: This VM must not be a Kubernetes node
+      ansible.builtin.include_role:
+        name: vm_guard
+      vars:
+        vm_guard_vm_name: "{{ vm_name }}"
+
+- name: Check the cluster (kube)
+  hosts: kube_control_plane
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/k8s_app/defaults/main.yml"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Check k3s and the target node
+      ansible.builtin.include_role:
+        name: k8s_app
+        tasks_from: check_node
+      when: operation == 'apply'
+
+    - name: apply - the security UI must already be in the cluster
+      when: operation == 'apply'
+      block:
+        - name: Look for the security-ui Service
+          ansible.builtin.command: >-
+            k3s kubectl get service security-ui -n {{ k8s_app_namespace }} --ignore-not-found -o name
+          register: cloudflared_ui_service
+          changed_when: false
+
+        - name: The security-ui Service must exist
+          ansible.builtin.assert:
+            that: cloudflared_ui_service.stdout | length > 0
+            fail_msg: >-
+              ERROR: no "security-ui" service in the cluster. Run homelab-frontend with
+              deploy_mode=kube first. Nothing was changed.
+            quiet: true
+
+    - name: status - the connector pod must be ready
+      ansible.builtin.command: >-
+        k3s kubectl rollout status deployment/cloudflared -n {{ k8s_app_namespace }} --timeout=30s
+      changed_when: false
+      when: operation == 'status'
 
 - name: Cloudflare API (zone, tunnel, routes, DNS)
   hosts: localhost
@@ -16,30 +128,17 @@
     - "{{ playbook_dir }}/../roles/cloudflared/defaults/main.yml"
 
   tasks:
-    - name: Check the operation, network prefix and API token
-      ansible.builtin.assert:
-        that:
-          - operation | default('') in ['apply', 'status']
-          - cloudflared_net_prefix | length > 0
-          - cloudflared_api_token | length > 0
-        fail_msg: >-
-          Pass -e operation=apply|status, set TF_VAR_net_prefix (e.g. 192.168.8) and CLOUDFLARE_API_TOKEN.
-          Got operation='{{ operation | default('') }}', net prefix='{{ cloudflared_net_prefix }}',
-          token {{ 'set' if cloudflared_api_token | length > 0 else 'EMPTY' }}.
-        quiet: true
+    # set_fact outranks the defaults for the rest of the run
+    - name: kube - use the separate tunnel and its routes
+      ansible.builtin.set_fact:
+        cloudflared_tunnel_name: "{{ cloudflared_kube_tunnel_name }}"
+        cloudflared_routes: "{{ cloudflared_kube_routes }}"
+      when: deploy_mode | default('normal', true) == 'kube'
 
     - name: Cloudflare API work
       ansible.builtin.include_role:
         name: cloudflared
         tasks_from: api
-
-    - name: Add the connector VM
-      ansible.builtin.add_host:
-        name: cloudflared-vm
-        groups: cloudflared_target
-        ansible_host: "{{ cloudflared_net_prefix }}.{{ cloudflared_vm_id }}"
-        ansible_user: "{{ cloudflared_vm_user }}"
-      when: operation == 'apply'
 
 - name: Tunnel connector (container)
   hosts: cloudflared_target
@@ -55,6 +154,33 @@
       ansible.builtin.include_role:
         name: cloudflared
         tasks_from: connector
+
+- name: Tunnel connector (Kubernetes pod)
+  hosts: kube_control_plane
+  gather_facts: false
+  become: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/k8s_app/defaults/main.yml"
+
+  vars:
+    cloudflared_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+  tasks:
+    - name: Deploy the connector pod
+      when: operation == 'apply'
+      block:
+        - name: Connector objects
+          ansible.builtin.include_role:
+            name: cloudflared
+            tasks_from: kube
+
+        - name: Wait for the rollout
+          ansible.builtin.include_role:
+            name: k8s_app
+            tasks_from: rollout
+          vars:
+            k8s_app_name: cloudflared
 
 - name: Check the tunnel and the public URLs
   hosts: localhost
