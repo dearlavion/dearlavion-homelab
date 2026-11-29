@@ -9,9 +9,10 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | `homelab-frontend.yml` | UIs (Docker, nginx + SPA) | `app` (security-ui) |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
+| `homelab-cleanup.yml` | Deploys nothing: cleans up one VM (see `docs/cleanup.md`) | `target` (docker-images), `vm` (k8s-cp, k8s-w1, k8s-w2, devops, vm-runner) |
 
 **Toolbox image** (Ansible + Terraform): built by the reusable workflow
-`build-toolbox.yml`, which every workflow above calls (you don't run it yourself).
+`build-toolbox.yml`, which every workflow above except `homelab-cleanup` calls (you don't run it yourself).
 It is tagged by a hash of `toolbox/` and built **only if that tag is not in GHCR
 yet** (first run, or after `toolbox/` changed). In `homelab-deploy-infra`, target
 `toolbox` forces a rebuild and deploys nothing.
