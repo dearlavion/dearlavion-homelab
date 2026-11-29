@@ -100,4 +100,3 @@ jobs:
       - name: Clean up old toolbox images
         if: always()
         run: docker image prune -af --filter "until=72h" || true
-q
