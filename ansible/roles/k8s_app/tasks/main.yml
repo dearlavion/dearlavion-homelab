@@ -1,0 +1,5 @@
+---
+# Not used directly: the playbooks call prepare.yml, then auth.yml or security_ui.yml.
+- name: Choose the part to run
+  ansible.builtin.fail:
+    msg: "Use include_role with tasks_from: prepare | auth | security_ui."

@@ -6,6 +6,9 @@
 # The VM is added by IP (net prefix + VM ID), so this works without a Terraform run
 # (which is the only thing that writes inventory/k8s.ini). Secrets come from the environment,
 # see roles/<service>/defaults/main.yml.
+# -e vm_target=k8s-w1|k8s-w2 (default k8s-w1)
+# -e deploy_mode=normal  Docker container on that VM (default; refused if the VM is a k3s node)
+# -e deploy_mode=kube    runs in the k3s cluster, on that node
 #
 # Add a service: a role under roles/, its name in `_services`, and a play below.
 
@@ -18,6 +21,9 @@
     _service: "{{ service | default('') }}"
     _services: [auth-service]
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
+    _vm_target: "{{ vm_target | default('k8s-w1', true) }}"
+    _deploy_mode: "{{ deploy_mode | default('normal', true) }}"
+    _vm_ids: {k8s-w1: 101, k8s-w2: 102}
 
   tasks:
     - name: Check the service and network prefix
@@ -30,13 +36,33 @@
           (e.g. 192.168.8). Got service='{{ _service }}', net prefix='{{ _net_prefix }}'.
         quiet: true
 
-    - name: Add the auth service VM to the inventory (default k8s-w1, VM 101)
+    - name: Check the VM target and deploy mode
+      ansible.builtin.assert:
+        that:
+          - _vm_target in _vm_ids
+          - _deploy_mode in ['normal', 'kube']
+        fail_msg: >-
+          vm_target must be one of {{ _vm_ids.keys() | list }} and deploy_mode normal or kube.
+          Got vm_target='{{ _vm_target }}', deploy_mode='{{ _deploy_mode }}'.
+        quiet: true
+
+    - name: normal - add the VM that runs the Docker container
       ansible.builtin.add_host:
         name: auth-service-vm
         groups: auth_service_target
-        ansible_host: "{{ _net_prefix }}.{{ auth_service_vm_id | default(101) }}"
-        ansible_user: "{{ auth_service_vm_user | default('ubuntu') }}"
-      when: _service == 'auth-service'
+        ansible_host: "{{ _net_prefix }}.{{ _vm_ids[_vm_target] }}"
+        ansible_user: ubuntu
+        vm_name: "{{ _vm_target }}"
+      when: _deploy_mode == 'normal' and _service == 'auth-service'
+
+    - name: kube - add the control plane (kubectl runs there)
+      ansible.builtin.add_host:
+        name: k8s-control-plane
+        groups: kube_control_plane
+        ansible_host: "{{ _net_prefix }}.100"
+        ansible_user: ubuntu
+        k8s_node: "{{ _vm_target }}"
+      when: _deploy_mode == 'kube' and _service == 'auth-service'
 
 - name: Deploy the authentication service
   hosts: auth_service_target
@@ -48,6 +74,47 @@
       ansible.builtin.wait_for_connection:
         timeout: 60
 
+    - name: This VM must not be a Kubernetes node
+      ansible.builtin.include_role:
+        name: vm_guard
+      vars:
+        vm_guard_vm_name: "{{ vm_name }}"
+
     - name: Auth service role
       ansible.builtin.include_role:
         name: auth_service
+
+- name: Deploy the authentication service to Kubernetes
+  hosts: kube_control_plane
+  gather_facts: false
+  become: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/auth_service/defaults/main.yml"
+
+  vars:
+    k8s_app_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Check the required settings
+      ansible.builtin.include_role:
+        name: auth_service
+        tasks_from: check_settings
+
+    - name: Check the cluster, create the namespace and registry login
+      ansible.builtin.include_role:
+        name: k8s_app
+        tasks_from: prepare
+      vars:
+        k8s_app_registry: "{{ auth_service_registry }}"
+        k8s_app_registry_user: "{{ auth_service_registry_user }}"
+        k8s_app_registry_token: "{{ auth_service_registry_token }}"
+
+    - name: Deploy
+      ansible.builtin.include_role:
+        name: k8s_app
+        tasks_from: auth

@@ -16,6 +16,8 @@ ansible/
 └── roles/
     ├── auth_service/           # auth service (Docker)
     ├── security_ui/            # security UI (Docker)
+    ├── k8s_app/                # the same apps in k3s (deploy_mode=kube)
+    ├── vm_guard/               # blocks Docker deploys on k3s nodes
     ├── cloudflared/            # Cloudflare Tunnel
     ├── k3s/                    # Kubernetes cluster (docs/kubernetes.md)
     └── infra/                  # Proxmox host + VMs

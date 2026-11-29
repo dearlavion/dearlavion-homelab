@@ -5,6 +5,9 @@
 #
 # Same shape as services.yml: the VM is added by IP (net prefix + VM ID), so no Terraform run is
 # needed. Secrets come from the environment, see roles/<app>/defaults/main.yml.
+# -e vm_target=k8s-w1|k8s-w2 (default k8s-w1)
+# -e deploy_mode=normal  Docker container on that VM (default; refused if the VM is a k3s node)
+# -e deploy_mode=kube    runs in the k3s cluster, on that node
 #
 # Add an app: a role under roles/, its name in `_apps`, and a play below.
 
@@ -17,6 +20,9 @@
     _app: "{{ app | default('') }}"
     _apps: [security-ui]
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
+    _vm_target: "{{ vm_target | default('k8s-w1', true) }}"
+    _deploy_mode: "{{ deploy_mode | default('normal', true) }}"
+    _vm_ids: {k8s-w1: 101, k8s-w2: 102}
 
   tasks:
     - name: Check the app and network prefix
@@ -29,13 +35,33 @@
           (e.g. 192.168.8). Got app='{{ _app }}', net prefix='{{ _net_prefix }}'.
         quiet: true
 
-    - name: Add the security UI VM to the inventory (default k8s-w1, VM 101)
+    - name: Check the VM target and deploy mode
+      ansible.builtin.assert:
+        that:
+          - _vm_target in _vm_ids
+          - _deploy_mode in ['normal', 'kube']
+        fail_msg: >-
+          vm_target must be one of {{ _vm_ids.keys() | list }} and deploy_mode normal or kube.
+          Got vm_target='{{ _vm_target }}', deploy_mode='{{ _deploy_mode }}'.
+        quiet: true
+
+    - name: normal - add the VM that runs the Docker container
       ansible.builtin.add_host:
         name: security-ui-vm
         groups: security_ui_target
-        ansible_host: "{{ _net_prefix }}.{{ security_ui_vm_id | default(101) }}"
-        ansible_user: "{{ security_ui_vm_user | default('ubuntu') }}"
-      when: _app == 'security-ui'
+        ansible_host: "{{ _net_prefix }}.{{ _vm_ids[_vm_target] }}"
+        ansible_user: ubuntu
+        vm_name: "{{ _vm_target }}"
+      when: _deploy_mode == 'normal' and _app == 'security-ui'
+
+    - name: kube - add the control plane (kubectl runs there)
+      ansible.builtin.add_host:
+        name: k8s-control-plane
+        groups: kube_control_plane
+        ansible_host: "{{ _net_prefix }}.100"
+        ansible_user: ubuntu
+        k8s_node: "{{ _vm_target }}"
+      when: _deploy_mode == 'kube' and _app == 'security-ui'
 
 - name: Deploy the security UI
   hosts: security_ui_target
@@ -47,6 +73,47 @@
       ansible.builtin.wait_for_connection:
         timeout: 60
 
+    - name: This VM must not be a Kubernetes node
+      ansible.builtin.include_role:
+        name: vm_guard
+      vars:
+        vm_guard_vm_name: "{{ vm_name }}"
+
     - name: Security UI role
       ansible.builtin.include_role:
         name: security_ui
+
+- name: Deploy the security UI to Kubernetes
+  hosts: kube_control_plane
+  gather_facts: false
+  become: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/security_ui/defaults/main.yml"
+
+  vars:
+    k8s_app_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Check the required settings
+      ansible.builtin.include_role:
+        name: security_ui
+        tasks_from: check_settings
+
+    - name: Check the cluster, create the namespace and registry login
+      ansible.builtin.include_role:
+        name: k8s_app
+        tasks_from: prepare
+      vars:
+        k8s_app_registry: "{{ security_ui_registry }}"
+        k8s_app_registry_user: "{{ security_ui_registry_user }}"
+        k8s_app_registry_token: "{{ security_ui_registry_token }}"
+
+    - name: Deploy
+      ansible.builtin.include_role:
+        name: k8s_app
+        tasks_from: security_ui

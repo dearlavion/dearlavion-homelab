@@ -1,0 +1,97 @@
+---
+# The security UI. Uses the same restricted nginx.conf as the Docker deploy, pointed at the
+# "auth" Service, so the auth service must be deployed with deploy_mode=kube first.
+- name: Is the auth Service there?
+  ansible.builtin.command: k3s kubectl get service auth -n {{ k8s_app_namespace }} --ignore-not-found -o name
+  register: k8s_app_auth_svc
+  changed_when: false
+
+- name: The auth service must be in the cluster first
+  ansible.builtin.assert:
+    that: k8s_app_auth_svc.stdout | length > 0
+    fail_msg: >-
+      ERROR: no "auth" service in the cluster. Run homelab-services with deploy_mode=kube first.
+    quiet: true
+
+- name: nginx config, Deployment and Service
+  vars:
+    security_ui_auth_upstream: "http://auth:{{ security_ui_auth_port }}"
+    _objects:
+      apiVersion: v1
+      kind: List
+      items:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: security-ui-nginx
+            namespace: "{{ k8s_app_namespace }}"
+          data:
+            default.conf: >-
+              {{ lookup('ansible.builtin.template',
+                        playbook_dir ~ '/../roles/security_ui/templates/nginx.conf.j2') }}
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: security-ui
+            namespace: "{{ k8s_app_namespace }}"
+          spec:
+            replicas: 1
+            selector:
+              matchLabels: {app: security-ui}
+            template:
+              metadata:
+                labels: {app: security-ui}
+                annotations:
+                  homelab/deployed-at: "{{ k8s_app_deployed_at }}"
+              spec:
+                nodeSelector:
+                  kubernetes.io/hostname: "{{ k8s_node }}"
+                imagePullSecrets:
+                  - name: "{{ k8s_app_pull_secret }}"
+                containers:
+                  - name: security-ui
+                    image: "{{ security_ui_image }}"
+                    imagePullPolicy: Always
+                    ports:
+                      - containerPort: 80
+                    resources:
+                      requests: {memory: "{{ k8s_app_ui_memory_request }}"}
+                      limits: {memory: "{{ k8s_app_ui_memory_limit }}"}
+                    readinessProbe:
+                      httpGet: {path: /, port: 80}
+                    livenessProbe:
+                      tcpSocket: {port: 80}
+                    volumeMounts:
+                      - name: nginx
+                        mountPath: /etc/nginx/conf.d
+                        readOnly: true
+                volumes:
+                  - name: nginx
+                    configMap: {name: security-ui-nginx}
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: security-ui
+            namespace: "{{ k8s_app_namespace }}"
+          spec:
+            type: NodePort
+            selector: {app: security-ui}
+            ports:
+              - port: 80
+                targetPort: 80
+                nodePort: "{{ k8s_app_ui_node_port | int }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _objects | to_json }}"
+
+- name: Wait for the rollout
+  ansible.builtin.include_tasks: rollout.yml
+  vars:
+    k8s_app_name: security-ui
+
+- name: Show where to open it
+  ansible.builtin.debug:
+    msg: >-
+      UI is running on {{ k8s_node }}: http://{{ ansible_host }}:{{ k8s_app_ui_node_port }} (LAN).
+      Login needs HTTPS while the session cookie is Secure; the Cloudflare tunnel still points to
+      the Docker UI.

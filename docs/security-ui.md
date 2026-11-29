@@ -12,6 +12,27 @@ homelab-frontend ─► vm-runner: docker run toolbox ─► ansible playbook/fr
    → docker run security-ui  -p 8080:80  (nginx.conf mounted over the image's) → wait for HTTP 200
 ```
 
+## VM target and deploy mode
+
+| Option | Choices | Default |
+|---|---|---|
+| `vm_target` | `k8s-w1`, `k8s-w2` | `k8s-w1` |
+| `deploy_mode` | `normal` (Docker on that VM), `kube` (k3s, pinned to that node) | `normal` |
+
+The defaults keep the old behaviour, also for runs triggered by the app repo.
+
+- **normal** is refused on a VM that is a k3s node (Docker can break pod networking). `k8s-w2` has
+  joined the cluster, so use `kube` there.
+- **kube** runs `k3s kubectl` on `k8s-cp` and deploys into the `dearlavion` namespace. The node must
+  be joined and `Ready`. It does not stop or change a Docker deploy, so both can run side by side.
+  **Both use the same database and secrets: changes made through either one are real.**
+- Deploy the auth service in `kube` mode before the UI: the UI calls the `auth` Service inside the cluster.
+- In `kube` mode auth is internal only. The UI is on `http://<node IP>:30080` (LAN). Login needs HTTPS
+  while the session cookie is `Secure`, and the UI's HTTPS origin must be in `auth_service_frontend_origins`.
+- The Cloudflare tunnel is unchanged: it still points to the Docker UI on `k8s-w1:8080`.
+- There is no rollback action. To go back, on `k8s-cp`: `sudo k3s kubectl rollout undo deployment/<name> -n dearlavion`.
+  The image uses a fixed tag, so this restores the earlier settings, not necessarily the earlier image build.
+
 ## How the browser reaches the API
 The browser only talks to this container (same origin, which the refresh cookie needs).
 nginx forwards `/api/v1/auth/` and `/api/v1/superadmin/` to the auth service. The image's own

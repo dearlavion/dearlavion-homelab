@@ -1,0 +1,16 @@
+---
+# deploy_mode=normal: refuse to run Docker on a VM that is part of the k3s cluster
+# (Docker's firewall rules can break pod networking).
+- name: Is this VM a Kubernetes node?
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}.service"
+  register: vm_guard_units
+  loop: [k3s, k3s-agent]
+
+- name: Docker deploys are not allowed on a Kubernetes node
+  ansible.builtin.assert:
+    that: vm_guard_units.results | selectattr('stat.exists') | list | length == 0
+    fail_msg: >-
+      ERROR: {{ vm_guard_vm_name }} is a Kubernetes (k3s) node, so deploy_mode=normal (Docker) is
+      blocked there. Choose deploy_mode=kube. Nothing was changed.
+    quiet: true

@@ -15,6 +15,22 @@ on:
         default: auth-service
         options:
           - auth-service    # authentication service v3 -> k8s-w1 (docs/auth-service.md)
+      vm_target:
+        description: "VM to deploy on"
+        required: true
+        type: choice
+        default: k8s-w1
+        options:
+          - k8s-w1
+          - k8s-w2
+      deploy_mode:
+        description: "normal = Docker on the VM | kube = in the k3s cluster, on that node"
+        required: true
+        type: choice
+        default: normal
+        options:
+          - normal
+          - kube
 
 permissions:
   contents: read
@@ -78,6 +94,8 @@ jobs:
             -v "$HOME/.ssh":/ssh-ro:ro \
             -e PLAYBOOK=services \
             -e SERVICE='${{ inputs.service }}' \
+            -e VM_TARGET='${{ inputs.vm_target }}' \
+            -e DEPLOY_MODE='${{ inputs.deploy_mode }}' \
             -e TF_VAR_net_prefix='${{ vars.NET_PREFIX }}' \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e AUTH_MONGODB_URI -e AUTH_JWT_SECRET -e AUTH_SERVICE_KEY \

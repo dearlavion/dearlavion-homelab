@@ -14,6 +14,8 @@ fi
 TARGET="${TARGET:-infra}"       # infra playbook
 SERVICE="${SERVICE:-}"          # services playbook
 APP="${APP:-}"                  # frontend playbook
+VM_TARGET="${VM_TARGET:-}"      # services and frontend playbooks
+DEPLOY_MODE="${DEPLOY_MODE:-}"  # services and frontend playbooks
 ACTION="${ACTION:-}"            # kubernetes and tunnel playbooks
 CONTROLLER="${CONTROLLER:-}"    # kubernetes playbook
 WORKERS="${WORKERS:-}"          # kubernetes playbook
@@ -35,6 +37,8 @@ EXTRA_VARS=$(jq -nc \
   --arg target "$TARGET" \
   --arg service "$SERVICE" \
   --arg app "$APP" \
+  --arg vm_target "$VM_TARGET" \
+  --arg deploy_mode "$DEPLOY_MODE" \
   --arg operation "$ACTION" \
   --arg controller "$CONTROLLER" \
   --arg workers "$WORKERS" \
@@ -48,6 +52,8 @@ EXTRA_VARS=$(jq -nc \
      target: $target,
      service: $service,
      app: $app,
+     vm_target: $vm_target,
+     deploy_mode: $deploy_mode,
      operation: $operation,
      controller: $controller,
      workers: $workers,
