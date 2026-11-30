@@ -34,7 +34,7 @@ on:
           - k8s-w2
           - all
       prepare_node:
-        description: "install only, optional: remove Docker from a NEW worker (reboots it)"
+        description: "install, optional: STOPS all containers, removes them, images and Docker on a NEW worker, reboots"
         required: true
         type: choice
         default: none

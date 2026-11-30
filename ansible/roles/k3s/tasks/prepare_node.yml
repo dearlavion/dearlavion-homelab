@@ -1,6 +1,7 @@
 ---
 # prepare_node=remove-docker (opt-in, action=install). Runs on a selected worker, as root, BEFORE it
-# joins. It never stops a running container. Workers that already have the k3s agent are skipped.
+# joins. It STOPS running containers (their apps go offline), then removes all containers and
+# unused images. Volumes are kept. Workers that already have the k3s agent are skipped.
 - name: Has this worker already joined?
   ansible.builtin.stat:
     path: /etc/systemd/system/k3s-agent.service
@@ -53,15 +54,6 @@
               containers cannot be checked. Details: {{ k3s_prepare_running.stderr }}. Nothing was removed.
             quiet: true
 
-        - name: Stop if any container is running
-          ansible.builtin.assert:
-            that: k3s_prepare_running.stdout | length == 0
-            fail_msg: >-
-              ERROR: {{ inventory_hostname }} has running containers
-              ({{ k3s_prepare_running.stdout_lines | join(', ') }}). Move those apps elsewhere,
-              verify them, then run again. Nothing was removed.
-            quiet: true
-
         - name: List what is on this VM
           ansible.builtin.shell: |
             set -e
@@ -78,12 +70,17 @@
           ansible.builtin.debug:
             var: k3s_prepare_inventory.stdout_lines
 
+        # The inventory above is logged first, so the run shows what was there.
+        - name: Stop running containers
+          ansible.builtin.command: docker stop {{ k3s_prepare_running.stdout_lines | join(' ') }}
+          when: k3s_prepare_running.stdout_lines | length > 0
+
         - name: Find stopped containers
           ansible.builtin.command: docker ps -aq --filter status=created --filter status=exited --filter status=dead
           register: k3s_prepare_stopped
           changed_when: false
 
-        # No -f and no -v: a running container cannot be removed, and volumes stay.
+        # No -f and no -v: a container that is running again is not removed, and volumes stay.
         - name: Remove stopped containers
           ansible.builtin.command: docker rm {{ k3s_prepare_stopped.stdout_lines | join(' ') }}
           when: k3s_prepare_stopped.stdout_lines | length > 0

@@ -10,7 +10,8 @@
 # selected are left as they are (never removed).
 #
 # -e prepare_node=remove-docker -e confirm=remove-docker  (install only) removes Docker from NEW
-#   workers before they join, then reboots them. It stops if a container is running.
+#   workers before they join, then reboots them. It stops running containers and removes all
+#   containers and images (volumes are kept).
 #
 # restart / delete use -e target=k8s-cp|k8s-w1|k8s-w2|all-workers|all instead of workers:
 #   Both need -e confirm=<the operation> (confirm=restart or confirm=delete).

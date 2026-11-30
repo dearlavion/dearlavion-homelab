@@ -37,20 +37,21 @@ It ships with containerd, flannel networking, CoreDNS, Traefik (ingress), and me
 | 5 | Run `install` with workers = `k8s-w1` (or `all`): k8s-w1 joins |
 
 k8s-w1 is left out at first because it runs the auth containers in Docker, and Docker's firewall
-rules can break pod networking. Move the services off it before joining it. `install` stops for a
-worker that has not joined yet and is running Docker containers (stopped containers are not detected).
+rules can break pod networking. Move the services off it before joining it. Without `prepare_node`, `install`
+stops for a worker that has not joined yet and is running Docker containers (stopped containers are not detected).
 
 ## Adding a worker that ran Docker (`prepare_node=remove-docker`)
 Run `install` with the worker (for example `k8s-w1`), `prepare_node` = `remove-docker`, and type
 `remove-docker` in `confirm`.
 
-**First:** move the apps off that VM and verify them. Back up anything you need, including data inside
-stopped containers. The VM **reboots**, so make sure nothing else on it is needed meanwhile.
+**Warning:** this **stops every running container** on that VM, so its apps go **offline**. Move them
+elsewhere, switch traffic and verify first. Back up anything you need, including data inside
+containers. The VM **reboots**, so make sure nothing else on it is needed meanwhile.
 
 For each selected worker **without** the k3s agent, it:
-1. stops, removing nothing, if a container is running or Docker cannot be queried;
+1. fails, removing nothing, if Docker cannot be queried;
 2. lists containers, images and volumes in the run log;
-3. removes stopped containers and unused images;
+3. stops running containers, then removes all containers and unused images;
 4. disables Docker and its socket, and uninstalls the packages (not purged: `/var/lib/docker`,
    including volumes, stays on disk);
 5. reboots, then joins the worker as usual and checks that it is `Ready`.
