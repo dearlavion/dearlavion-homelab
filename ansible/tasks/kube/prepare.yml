@@ -1,0 +1,32 @@
+---
+# Shared by the app roles. Runs on the control plane. Needs: k8s_node, kube_registry, kube_registry_user/_token.
+- name: Check the cluster and the target node
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/check_node.yml"
+
+- name: Namespace
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ {'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': kube_namespace}} | to_json }}"
+  register: kube_ns
+  changed_when: "'unchanged' not in kube_ns.stdout"
+
+# Sent on stdin so the token never appears in a command line or a file.
+- name: Registry login for pulling the images
+  vars:
+    _docker_config:
+      auths: >-
+        {{ {kube_registry: {'username': kube_registry_user, 'password': kube_registry_token,
+            'auth': (kube_registry_user ~ ':' ~ kube_registry_token) | b64encode}} }}
+    _secret:
+      apiVersion: v1
+      kind: Secret
+      type: kubernetes.io/dockerconfigjson
+      metadata:
+        name: "{{ kube_pull_secret }}"
+        namespace: "{{ kube_namespace }}"
+      stringData:
+        .dockerconfigjson: "{{ _docker_config | to_json }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _secret | to_json }}"
+  no_log: true

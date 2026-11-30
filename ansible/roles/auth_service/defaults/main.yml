@@ -55,6 +55,10 @@ auth_service_health_path: /actuator/health
 auth_service_health_retries: 30
 auth_service_health_delay: 5
 
+# ---- deploy_mode=kube only (shared kube settings: ansible/vars/kube.yml) ----
+auth_service_kube_memory_request: 512Mi
+auth_service_kube_memory_limit: 1Gi
+
 # ---- Environment of the container (Docker and Kubernetes deploys both use this) ----
 auth_service_env:
   PORT: "{{ auth_service_port | string }}"

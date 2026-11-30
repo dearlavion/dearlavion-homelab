@@ -90,7 +90,7 @@
   any_errors_fatal: true
 
   vars_files:
-    - "{{ playbook_dir }}/../roles/k8s_app/defaults/main.yml"
+    - "{{ playbook_dir }}/../vars/kube.yml"
 
   tasks:
     - name: Wait for SSH
@@ -98,9 +98,7 @@
         timeout: 60
 
     - name: Check k3s and the target node
-      ansible.builtin.include_role:
-        name: k8s_app
-        tasks_from: check_node
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/check_node.yml"
       when: operation == 'apply'
 
     - name: apply - the security UI must already be in the cluster
@@ -108,7 +106,7 @@
       block:
         - name: Look for the security-ui Service
           ansible.builtin.command: >-
-            k3s kubectl get service security-ui -n {{ k8s_app_namespace }} --ignore-not-found -o name
+            k3s kubectl get service security-ui -n {{ kube_namespace }} --ignore-not-found -o name
           register: cloudflared_ui_service
           changed_when: false
 
@@ -122,7 +120,7 @@
 
     - name: status - the connector pod must be ready
       ansible.builtin.command: >-
-        k3s kubectl rollout status deployment/cloudflared -n {{ k8s_app_namespace }} --timeout=30s
+        k3s kubectl rollout status deployment/cloudflared -n {{ kube_namespace }} --timeout=30s
       changed_when: false
       when: operation == 'status'
 
@@ -168,7 +166,7 @@
   become: true
 
   vars_files:
-    - "{{ playbook_dir }}/../roles/k8s_app/defaults/main.yml"
+    - "{{ playbook_dir }}/../vars/kube.yml"
 
   vars:
     cloudflared_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
@@ -183,11 +181,9 @@
             tasks_from: kube
 
         - name: Wait for the rollout
-          ansible.builtin.include_role:
-            name: k8s_app
-            tasks_from: rollout
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/rollout.yml"
           vars:
-            k8s_app_name: cloudflared
+            kube_deployment_name: cloudflared
 
 - name: Check the tunnel and the public URLs
   hosts: localhost

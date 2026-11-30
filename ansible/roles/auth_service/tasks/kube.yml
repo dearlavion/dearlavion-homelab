@@ -1,0 +1,64 @@
+---
+# deploy_mode=kube. Runs on the control plane, after tasks/kube/prepare.yml. (main.yml is the Docker deploy.)
+# Both use the settings in this role's defaults.
+# The Service is named "auth" and is reachable inside the cluster only.
+- name: Settings and secrets
+  vars:
+    _env: "{{ auth_service_env | combine(auth_service_extra_env) }}"
+    _secret:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: auth-env
+        namespace: "{{ kube_namespace }}"
+      stringData: "{{ dict(_env.keys() | zip(_env.values() | map('string'))) }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _secret | to_json }}"
+  no_log: true
+
+- name: Deployment and Service
+  vars:
+    _objects:
+      apiVersion: v1
+      kind: List
+      items:
+        # the Deployment: templates/deployment.yml
+        - "{{ lookup('ansible.builtin.template', role_path ~ '/templates/deployment.yml') | from_yaml }}"
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: auth
+            namespace: "{{ kube_namespace }}"
+          spec:
+            selector: {app: auth}
+            ports:
+              - port: "{{ auth_service_port | int }}"
+                targetPort: "{{ auth_service_port | int }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _objects | to_json }}"
+
+- name: Wait for the rollout
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/rollout.yml"
+  vars:
+    kube_deployment_name: auth
+
+# Asked through the Kubernetes API, since the Service is not exposed outside the cluster.
+- name: Health check
+  block:
+    - name: Wait until the service reports UP (includes MongoDB)
+      ansible.builtin.command: >-
+        k3s kubectl get --raw
+        /api/v1/namespaces/{{ kube_namespace }}/services/auth:{{ auth_service_port }}/proxy{{ auth_service_health_path }}
+      register: auth_service_kube_health
+      until: auth_service_kube_health.rc == 0 and (auth_service_kube_health.stdout | from_json).status | default('') == 'UP'
+      retries: "{{ kube_health_retries }}"
+      delay: "{{ kube_health_delay }}"
+      changed_when: false
+  rescue:
+    - name: The service is not healthy
+      ansible.builtin.fail:
+        msg: >-
+          ERROR: auth is running but did not report UP. Check the MongoDB connection (Atlas IP access
+          list, AUTH_MONGODB_URI). Logs: sudo k3s kubectl logs -n {{ kube_namespace }} deployment/auth

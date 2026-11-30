@@ -1,0 +1,52 @@
+# Kubernetes Deployment of the auth service (deploy_mode=kube). Applied by tasks/kube.yml.
+# Variables (in double curly braces) come from this role's defaults/main.yml and ansible/vars/kube.yml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth
+  namespace: "{{ kube_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: auth
+  template:
+    metadata:
+      labels:
+        app: auth
+      annotations:
+        # changes on every run: new settings apply and a new image under the same tag is pulled
+        homelab/deployed-at: "{{ kube_deployed_at }}"
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: "{{ k8s_node }}"
+      imagePullSecrets:
+        - name: "{{ kube_pull_secret }}"
+      containers:
+        - name: auth
+          image: "{{ auth_service_image }}"
+          imagePullPolicy: Always
+          ports:
+            - containerPort: {{ auth_service_port | int }}
+          envFrom:
+            - secretRef:
+                name: auth-env
+          resources:
+            requests:
+              memory: "{{ auth_service_kube_memory_request }}"
+            limits:
+              memory: "{{ auth_service_kube_memory_limit }}"
+          # TCP checks: the app answers HTTP 200 even when Mongo is down (tasks/kube.yml checks that).
+          startupProbe:
+            tcpSocket:
+              port: {{ auth_service_port | int }}
+            periodSeconds: 5
+            failureThreshold: 48
+          readinessProbe:
+            tcpSocket:
+              port: {{ auth_service_port | int }}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: {{ auth_service_port | int }}
+            periodSeconds: 20

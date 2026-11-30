@@ -1,0 +1,23 @@
+---
+# Wait for kube_deployment_name to roll out; on failure show the pods and say where to look.
+- name: Rollout
+  block:
+    - name: "Wait for {{ kube_deployment_name }} to roll out"
+      ansible.builtin.command: >-
+        k3s kubectl rollout status deployment/{{ kube_deployment_name }} -n {{ kube_namespace }}
+        --timeout={{ kube_rollout_timeout }}
+      changed_when: false
+  rescue:
+    - name: List the pods
+      ansible.builtin.command: k3s kubectl get pods -n {{ kube_namespace }} -o wide
+      register: kube_pods
+      changed_when: false
+      failed_when: false
+
+    - name: The rollout failed
+      ansible.builtin.fail:
+        msg: >-
+          ERROR: {{ kube_deployment_name }} did not become ready on {{ k8s_node }}. On the control plane run:
+          sudo k3s kubectl describe pods -n {{ kube_namespace }} -l app={{ kube_deployment_name }}
+          (and: sudo k3s kubectl logs -n {{ kube_namespace }} deployment/{{ kube_deployment_name }}).
+          Pods now: {{ kube_pods.stdout_lines | default([]) | join(' / ') }}

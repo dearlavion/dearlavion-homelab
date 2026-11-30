@@ -1,9 +1,9 @@
 ---
-# deploy_mode=kube: the connector as a pod. Runs on the control plane, after check_node.yml.
+# deploy_mode=kube: the connector as a pod. Runs on the control plane, after tasks/kube/check_node.yml.
 - name: Namespace
   ansible.builtin.command:
     cmd: k3s kubectl apply -f -
-    stdin: "{{ {'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': k8s_app_namespace}} | to_json }}"
+    stdin: "{{ {'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': kube_namespace}} | to_json }}"
   register: cloudflared_kube_ns
   changed_when: "'unchanged' not in cloudflared_kube_ns.stdout"
 
@@ -15,7 +15,7 @@
       kind: Secret
       metadata:
         name: cloudflared-token
-        namespace: "{{ k8s_app_namespace }}"
+        namespace: "{{ kube_namespace }}"
       stringData:
         TUNNEL_TOKEN: "{{ hostvars['localhost'].cloudflared_tunnel_token }}"
   ansible.builtin.command:
@@ -25,45 +25,8 @@
 
 - name: Connector Deployment
   vars:
-    _deployment:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: cloudflared
-        namespace: "{{ k8s_app_namespace }}"
-      spec:
-        replicas: 1
-        selector:
-          matchLabels: {app: cloudflared}
-        template:
-          metadata:
-            labels: {app: cloudflared}
-            annotations:
-              homelab/deployed-at: "{{ cloudflared_deployed_at }}"
-          spec:
-            nodeSelector:
-              kubernetes.io/hostname: "{{ k8s_node }}"
-            containers:
-              - name: cloudflared
-                image: "{{ cloudflared_image }}"
-                imagePullPolicy: Always
-                args: [tunnel, --no-autoupdate, --metrics, "0.0.0.0:{{ cloudflared_metrics_port }}", run]
-                env:
-                  - name: TUNNEL_TOKEN
-                    valueFrom:
-                      secretKeyRef: {name: cloudflared-token, key: TUNNEL_TOKEN}
-                resources:
-                  requests: {memory: "{{ cloudflared_kube_memory_request }}"}
-                  limits: {memory: "{{ cloudflared_kube_memory_limit }}"}
-                # /ready answers 200 only while connected to Cloudflare
-                readinessProbe:
-                  httpGet: {path: /ready, port: "{{ cloudflared_metrics_port | int }}"}
-                  periodSeconds: 10
-                livenessProbe:
-                  httpGet: {path: /ready, port: "{{ cloudflared_metrics_port | int }}"}
-                  initialDelaySeconds: 30
-                  periodSeconds: 20
-                  failureThreshold: 6
+    # templates/deployment.yml
+    _deployment: "{{ lookup('ansible.builtin.template', role_path ~ '/templates/deployment.yml') | from_yaml }}"
   ansible.builtin.command:
     cmd: k3s kubectl apply -f -
     stdin: "{{ _deployment | to_json }}"

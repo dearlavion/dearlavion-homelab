@@ -13,12 +13,16 @@ ansible/
 │   ├── frontend.yml            # UIs (Docker): -e app=security-ui
 │   ├── kubernetes.yml          # k3s cluster: -e operation=install|status
 │   └── tunnel.yml                # DNS + HTTPS (Cloudflare Tunnel): -e operation=apply|status
+├── tasks/kube/                 # shared kube steps: node check, namespace + pull secret, rollout
+├── vars/kube.yml               # shared kube settings (namespace, timeouts)
 └── roles/
-    ├── auth_service/           # auth service (Docker)
-    ├── security_ui/            # security UI (Docker)
-    ├── k8s_app/                # the same apps in k3s (deploy_mode=kube)
+    ├── auth_service/           # auth service: tasks/main.yml (Docker), tasks/kube.yml (k3s)
+    │                           #   kube Deployment: templates/deployment.yml
+    ├── security_ui/            # security UI: tasks/main.yml (Docker), tasks/kube.yml (k3s)
+    │                           #   kube Deployment: templates/deployment.yml
     ├── vm_guard/               # blocks Docker deploys on k3s nodes
     ├── cloudflared/            # Cloudflare Tunnel
+    │                           #   kube Deployment: templates/deployment.yml
     ├── k3s/                    # Kubernetes cluster (docs/kubernetes.md)
     └── infra/                  # Proxmox host + VMs
         ├── defaults/main.yml

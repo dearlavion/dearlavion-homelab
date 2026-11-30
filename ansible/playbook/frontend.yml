@@ -90,9 +90,10 @@
 
   vars_files:
     - "{{ playbook_dir }}/../roles/security_ui/defaults/main.yml"
+    - "{{ playbook_dir }}/../vars/kube.yml"
 
   vars:
-    k8s_app_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+    kube_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
 
   tasks:
     - name: Wait for SSH
@@ -105,15 +106,13 @@
         tasks_from: check_settings
 
     - name: Check the cluster, create the namespace and registry login
-      ansible.builtin.include_role:
-        name: k8s_app
-        tasks_from: prepare
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/prepare.yml"
       vars:
-        k8s_app_registry: "{{ security_ui_registry }}"
-        k8s_app_registry_user: "{{ security_ui_registry_user }}"
-        k8s_app_registry_token: "{{ security_ui_registry_token }}"
+        kube_registry: "{{ security_ui_registry }}"
+        kube_registry_user: "{{ security_ui_registry_user }}"
+        kube_registry_token: "{{ security_ui_registry_token }}"
 
     - name: Deploy
       ansible.builtin.include_role:
-        name: k8s_app
-        tasks_from: security_ui
+        name: security_ui
+        tasks_from: kube

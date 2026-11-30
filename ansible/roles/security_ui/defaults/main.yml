@@ -31,3 +31,8 @@ security_ui_registry_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
 # ---- Check after deploy ----
 security_ui_health_retries: 20
 security_ui_health_delay: 3
+
+# ---- deploy_mode=kube only (shared kube settings: ansible/vars/kube.yml) ----
+security_ui_kube_memory_request: 32Mi
+security_ui_kube_memory_limit: 128Mi
+security_ui_kube_node_port: 30080          # the UI on every node's IP, LAN only

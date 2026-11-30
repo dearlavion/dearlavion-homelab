@@ -1,0 +1,60 @@
+---
+# deploy_mode=kube (main.yml is the Docker deploy). Uses the same restricted nginx.conf, pointed at the
+# "auth" Service, so the auth service must be deployed with deploy_mode=kube first.
+- name: Is the auth Service there?
+  ansible.builtin.command: k3s kubectl get service auth -n {{ kube_namespace }} --ignore-not-found -o name
+  register: security_ui_kube_auth_svc
+  changed_when: false
+
+- name: The auth service must be in the cluster first
+  ansible.builtin.assert:
+    that: security_ui_kube_auth_svc.stdout | length > 0
+    fail_msg: >-
+      ERROR: no "auth" service in the cluster. Run homelab-services with deploy_mode=kube first.
+    quiet: true
+
+- name: nginx config, Deployment and Service
+  vars:
+    security_ui_auth_upstream: "http://auth:{{ security_ui_auth_port }}"
+    _objects:
+      apiVersion: v1
+      kind: List
+      items:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: security-ui-nginx
+            namespace: "{{ kube_namespace }}"
+          data:
+            default.conf: >-
+              {{ lookup('ansible.builtin.template',
+                        role_path ~ '/templates/nginx.conf.j2') }}
+        # the Deployment: templates/deployment.yml
+        - "{{ lookup('ansible.builtin.template', role_path ~ '/templates/deployment.yml') | from_yaml }}"
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: security-ui
+            namespace: "{{ kube_namespace }}"
+          spec:
+            type: NodePort
+            selector: {app: security-ui}
+            ports:
+              - port: 80
+                targetPort: 80
+                nodePort: "{{ security_ui_kube_node_port | int }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _objects | to_json }}"
+
+- name: Wait for the rollout
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/rollout.yml"
+  vars:
+    kube_deployment_name: security-ui
+
+- name: Show where to open it
+  ansible.builtin.debug:
+    msg: >-
+      UI is running on {{ k8s_node }}: http://{{ ansible_host }}:{{ security_ui_kube_node_port }} (LAN).
+      Login needs HTTPS while the session cookie is Secure; the Cloudflare tunnel still points to
+      the Docker UI.

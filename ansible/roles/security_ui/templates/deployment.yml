@@ -1,0 +1,49 @@
+# Kubernetes Deployment of the security UI (deploy_mode=kube). Applied by tasks/kube.yml.
+# Variables (in double curly braces) come from this role's defaults/main.yml and ansible/vars/kube.yml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: security-ui
+  namespace: "{{ kube_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: security-ui
+  template:
+    metadata:
+      labels:
+        app: security-ui
+      annotations:
+        homelab/deployed-at: "{{ kube_deployed_at }}"
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: "{{ k8s_node }}"
+      imagePullSecrets:
+        - name: "{{ kube_pull_secret }}"
+      containers:
+        - name: security-ui
+          image: "{{ security_ui_image }}"
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              memory: "{{ security_ui_kube_memory_request }}"
+            limits:
+              memory: "{{ security_ui_kube_memory_limit }}"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+          livenessProbe:
+            tcpSocket:
+              port: 80
+          volumeMounts:
+            - name: nginx
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: nginx
+          configMap:
+            name: security-ui-nginx

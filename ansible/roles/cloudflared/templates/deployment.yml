@@ -1,0 +1,55 @@
+# Kubernetes Deployment of the tunnel connector (deploy_mode=kube). Applied by tasks/kube.yml.
+# Variables (in double curly braces) come from this role's defaults/main.yml and ansible/vars/kube.yml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: "{{ kube_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cloudflared
+  template:
+    metadata:
+      labels:
+        app: cloudflared
+      annotations:
+        homelab/deployed-at: "{{ cloudflared_deployed_at }}"
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: "{{ k8s_node }}"
+      containers:
+        - name: cloudflared
+          image: "{{ cloudflared_image }}"
+          imagePullPolicy: Always
+          args:
+            - tunnel
+            - --no-autoupdate
+            - --metrics
+            - "0.0.0.0:{{ cloudflared_metrics_port }}"
+            - run
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflared-token
+                  key: TUNNEL_TOKEN
+          resources:
+            requests:
+              memory: "{{ cloudflared_kube_memory_request }}"
+            limits:
+              memory: "{{ cloudflared_kube_memory_limit }}"
+          # /ready answers 200 only while connected to Cloudflare
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: {{ cloudflared_metrics_port | int }}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: {{ cloudflared_metrics_port | int }}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
