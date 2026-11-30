@@ -7,57 +7,64 @@ name: homelab-kubernetes
 
 on:
   workflow_dispatch:
+    # GitHub cannot hide fields, so everything starts at "none": pick only what your action uses.
+    #   install            -> workers   (+ prepare_node and confirm, only to remove Docker)
+    #   status             -> workers
+    #   restart, delete    -> target + confirm
     inputs:
       action:
-        description: "What to do"
+        description: "1. What to do"
         required: true
         type: choice
-        default: install
+        default: none
         options:
-          - install    # install k3s: server on the controller, agents on the selected workers
+          - none       # does nothing: the run stops with a message
+          - install    # install k3s where missing: controller + the selected workers
           - status     # show nodes and system pods, change nothing
           - restart    # restart the k3s service on the target (not the VM)
-          - redeploy   # uninstall + reinstall k3s on the target (DELETES its k3s data)
-      controller:
-        description: "Control plane VM"
-        required: true
-        type: choice
-        default: k8s-cp
-        options:
-          - k8s-cp
+          - delete     # uninstall k3s from the target, NO reinstall (DELETES its k3s data)
       workers:
-        description: "install/status: worker VM(s). Move Docker containers off k8s-w1 before choosing it or all"
+        description: "install / status: which worker(s). To add w1 pick k8s-w1"
         required: true
         type: choice
-        default: k8s-w2
+        default: none
         options:
-          - k8s-w2
+          - none
           - k8s-w1
-          - all
-      target:
-        description: "restart/redeploy only: what to act on (redeploy k8s-cp only via all)"
-        required: true
-        type: choice
-        default: k8s-w2
-        options:
           - k8s-w2
-          - k8s-w1
-          - all-workers
-          - k8s-cp
           - all
       prepare_node:
-        description: "install only: remove Docker from NEW workers before joining (reboots them)"
+        description: "install only, optional: remove Docker from a NEW worker (reboots it)"
         required: true
         type: choice
         default: none
         options:
           - none
           - remove-docker
+      target:
+        description: "restart / delete only: what to act on (delete k8s-cp only via all)"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - k8s-w1
+          - k8s-w2
+          - all-workers
+          - k8s-cp
+          - all
       confirm:
-        description: "Type to confirm: restart, redeploy or remove-docker"
+        description: "Only if needed, type: restart, delete or remove-docker"
         required: false
         type: string
         default: ""
+      controller:
+        description: "Control plane (leave as is)"
+        required: true
+        type: choice
+        default: k8s-cp
+        options:
+          - k8s-cp
 
 permissions:
   contents: read

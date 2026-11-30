@@ -10,11 +10,10 @@ k3s_controllers:
 k3s_workers:
   k8s-w1: 101
   k8s-w2: 102
-# Used when -e controller / -e workers are not given. workers is one name from k3s_workers, or "all".
-# k8s-w2 is the default because k8s-w1 still runs the auth containers in Docker, and Docker's
-# firewall rules can break pod networking.
+# Used when -e controller / -e workers are not given. workers: none, a name from k3s_workers, or
+# "all". The default is none, so no worker is touched unless you pick it.
 k3s_default_controller: k8s-cp
-k3s_default_workers: k8s-w2
+k3s_default_workers: none
 k3s_vm_user: ubuntu
 
 # ---- Version ----
@@ -41,4 +40,4 @@ k3s_docker_packages:
   - docker-buildx-plugin
   - docker-compose-plugin
   - docker-compose-v2
-k3s_drain_timeout: 120s               # redeploy of a worker
+k3s_drain_timeout: 120s               # delete of a worker

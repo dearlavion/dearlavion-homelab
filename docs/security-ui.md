@@ -1,10 +1,11 @@
 # Security UI → k8s-w1 (Docker)
 
 Workflow: **Actions → homelab-frontend → Run workflow → app `security-ui`**
-(or push to `dev` in `dearlavion-security-ui`, whose `homelab-dev.yml` triggers it).
+(or, to build a new image first: in `dearlavion-security-ui`, **Actions → Homelab DEV → Run workflow**, pick
+`vm_target` and `deploy_mode`). Pushing to `dev` does not deploy.
 
 ```
-UI repo push to dev ─► homelab-dev.yml: build image ghcr.io/dearlavion/dearlavion-security-ui:homelab
+UI repo, run by hand ─► homelab-dev.yml: build image ghcr.io/dearlavion/dearlavion-security-ui:homelab
                           └─ gh workflow run homelab-frontend.yml (needs HOMELAB_DISPATCH_TOKEN)
 homelab-frontend ─► vm-runner: docker run toolbox ─► ansible playbook/frontend.yml -e app=security-ui
    SSH ubuntu@<NET_PREFIX>.101 (k8s-w1): install Docker (if missing) → docker login ghcr.io

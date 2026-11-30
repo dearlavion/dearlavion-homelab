@@ -1,5 +1,5 @@
 ---
-# Redeploy one worker while the control plane stays: drain, uninstall, forget, join again.
+# Delete one worker while the control plane stays: drain, uninstall, forget. It is NOT reinstalled.
 # If the drain fails, the node is made schedulable again and nothing is removed.
 - name: Is the node registered in the cluster?
   ansible.builtin.command: k3s kubectl get node {{ inventory_hostname }} --ignore-not-found -o name
@@ -27,7 +27,7 @@
 - name: Uninstall
   ansible.builtin.include_tasks: uninstall_agent.yml
 
-# Without this the server rejects the reinstalled node (old node password).
+# Without removing the entry and password, the server would reject this node if it is installed again.
 - name: Remove the old node entry
   ansible.builtin.command: k3s kubectl delete node {{ inventory_hostname }} --ignore-not-found
   delegate_to: k3s-server
@@ -37,11 +37,3 @@
     k3s kubectl delete secret {{ inventory_hostname }}.node-password.k3s
     -n kube-system --ignore-not-found
   delegate_to: k3s-server
-
-- name: Install and join again
-  ansible.builtin.include_tasks: agent.yml
-
-- name: Wait for the node
-  ansible.builtin.include_tasks: wait_ready.yml
-  vars:
-    k3s_node: "{{ inventory_hostname }}"

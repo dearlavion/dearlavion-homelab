@@ -19,9 +19,9 @@ DEPLOY_MODE="${DEPLOY_MODE:-}"  # services, frontend and tunnel playbooks
 ACTION="${ACTION:-}"            # kubernetes and tunnel playbooks
 CONTROLLER="${CONTROLLER:-}"    # kubernetes playbook
 WORKERS="${WORKERS:-}"          # kubernetes playbook
-CONFIRM="${CONFIRM:-}"          # kubernetes playbook (redeploy)
+CONFIRM="${CONFIRM:-}"          # kubernetes playbook (restart, delete, remove-docker)
 PREPARE_NODE="${PREPARE_NODE:-}"  # kubernetes playbook (install)
-# kubernetes restart/redeploy sends its target in K3S_TARGET (TARGET belongs to the infra playbook)
+# kubernetes restart/delete sends its target in K3S_TARGET (TARGET belongs to the infra playbook)
 if [ "$PLAYBOOK" = kubernetes ]; then TARGET="${K3S_TARGET:-}"; fi
 
 # Docker runs as real root: hand files back to the runner user on exit,
