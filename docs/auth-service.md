@@ -20,10 +20,11 @@ Run workflow**, pick `vm_target` and `deploy_mode`. Pushing to `dev` does not de
 
 | Option | Choices | Default |
 |---|---|---|
+| `deploy_mode` (first field) | `kube` (k3s, node picked by the scheduler), `normal` (Docker on that VM) | `kube` |
 | `vm_target` | `auto`, `k8s-w1`, `k8s-w2` | `auto` |
-| `deploy_mode` | `normal` (Docker on that VM), `kube` (k3s, node picked by the scheduler) | `normal` |
 
-The defaults keep the old behaviour, also for runs triggered by the app repo.
+The default is `kube`. **The live site still runs in Docker until you switch it: to update it, choose
+`normal`.** A run that sends no `deploy_mode` through GitHub also gets `kube`.
 
 - **normal** is refused on a VM that is a k3s node (Docker can break pod networking). `k8s-w2` has
   joined the cluster, so use `kube` there.
