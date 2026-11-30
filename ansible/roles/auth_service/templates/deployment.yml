@@ -18,8 +18,15 @@ spec:
         # changes on every run: new settings apply and a new image under the same tag is pulled
         homelab/deployed-at: "{{ kube_deployed_at }}"
     spec:
-      nodeSelector:
-        kubernetes.io/hostname: "{{ k8s_node }}"
+      # No node is named: the Kubernetes scheduler picks one. This only keeps the pod off the
+      # control plane.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
       imagePullSecrets:
         - name: "{{ kube_pull_secret }}"
       containers:

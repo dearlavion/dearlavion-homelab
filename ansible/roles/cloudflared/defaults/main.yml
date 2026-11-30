@@ -27,7 +27,7 @@ cloudflared_memory: 128m
 cloudflared_kube_tunnel_name: homelab-k8s
 cloudflared_kube_routes:
   - hostname: security-k8s.travelbesty.store
-    service: http://security-ui.dearlavion.svc.cluster.local:80
+    service: "http://security-ui.{{ kube_namespace }}.svc.cluster.local:80"   # kube_namespace: ansible/vars/kube.yml
 cloudflared_kube_memory_request: 32Mi
 cloudflared_kube_memory_limit: 128Mi
 cloudflared_metrics_port: 2000

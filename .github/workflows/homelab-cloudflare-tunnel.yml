@@ -25,11 +25,12 @@ on:
           - normal
           - kube
       vm_target:
-        description: "Where the connector runs (devops is for normal mode only)"
+        description: "kube: leave auto (scheduler picks the node). normal: connector VM (auto = devops)"
         required: true
         type: choice
-        default: devops
+        default: auto
         options:
+          - auto
           - devops
           - k8s-w1
           - k8s-w2

@@ -72,7 +72,8 @@ time (except when deleting `all`), and a failure stops the run.
 - **restart** restarts the k3s service, not the VM, control plane first.
 - **delete a worker** drains it, uninstalls k3s and removes its node entry. It is **not**
   reinstalled; the VM stays. Data stored on that node by k3s (including `local-path` volumes) is
-  **lost**. Apps pinned to that node cannot run elsewhere and stay `Pending`. If the drain fails,
+  **lost**. The scheduler places the apps' replacement pods on another worker if one has room;
+  otherwise they stay `Pending`. If the drain fails,
   k3s is not removed. The final check covers the control plane, and fails if any node is `NotReady`.
 - **delete `all`** uninstalls the joined workers, then the control plane: the **cluster is gone**,
   with its apps, secrets, volumes and settings, and old kubeconfig copies stop working. Back up

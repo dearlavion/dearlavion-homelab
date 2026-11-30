@@ -17,7 +17,18 @@
     - name: The rollout failed
       ansible.builtin.fail:
         msg: >-
-          ERROR: {{ kube_deployment_name }} did not become ready on {{ k8s_node }}. On the control plane run:
+          ERROR: {{ kube_deployment_name }} did not become ready. On the control plane run:
           sudo k3s kubectl describe pods -n {{ kube_namespace }} -l app={{ kube_deployment_name }}
           (and: sudo k3s kubectl logs -n {{ kube_namespace }} deployment/{{ kube_deployment_name }}).
           Pods now: {{ kube_pods.stdout_lines | default([]) | join(' / ') }}
+
+# The scheduler chose the node: show where the pods ended up.
+- name: Look up where the pods run
+  ansible.builtin.command: k3s kubectl get pods -n {{ kube_namespace }} -l app={{ kube_deployment_name }} -o wide
+  register: kube_placed
+  changed_when: false
+  failed_when: false
+
+- name: Show where the pods run (NODE column)
+  ansible.builtin.debug:
+    var: kube_placed.stdout_lines

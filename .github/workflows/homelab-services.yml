@@ -16,15 +16,16 @@ on:
         options:
           - auth-service    # authentication service v3 -> k8s-w1 (docs/auth-service.md)
       vm_target:
-        description: "VM to deploy on"
+        description: "kube: leave auto (scheduler picks the node). normal: VM for Docker (auto = k8s-w1)"
         required: true
         type: choice
-        default: k8s-w1
+        default: auto
         options:
+          - auto
           - k8s-w1
           - k8s-w2
       deploy_mode:
-        description: "normal = Docker on the VM | kube = in the k3s cluster, on that node"
+        description: "normal = Docker on the VM | kube = in the k3s cluster"
         required: true
         type: choice
         default: normal

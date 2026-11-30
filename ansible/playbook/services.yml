@@ -6,9 +6,9 @@
 # The VM is added by IP (net prefix + VM ID), so this works without a Terraform run
 # (which is the only thing that writes inventory/k8s.ini). Secrets come from the environment,
 # see roles/<service>/defaults/main.yml.
-# -e vm_target=k8s-w1|k8s-w2 (default k8s-w1)
+# -e vm_target=auto|k8s-w1|k8s-w2 (default auto; in normal mode auto means k8s-w1)
 # -e deploy_mode=normal  Docker container on that VM (default; refused if the VM is a k3s node)
-# -e deploy_mode=kube    runs in the k3s cluster, on that node
+# -e deploy_mode=kube    runs in the k3s cluster; the scheduler picks a worker (vm_target must be auto)
 #
 # Add a service: a role under roles/, its name in `_services`, and a play below.
 
@@ -21,7 +21,9 @@
     _service: "{{ service | default('') }}"
     _services: [auth-service]
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
-    _vm_target: "{{ vm_target | default('k8s-w1', true) }}"
+    _vm_target: "{{ vm_target | default('auto', true) }}"
+    # normal (Docker) needs a real VM: auto means k8s-w1 there
+    _docker_vm: "{{ 'k8s-w1' if _vm_target == 'auto' else _vm_target }}"
     _deploy_mode: "{{ deploy_mode | default('normal', true) }}"
     _vm_ids: {k8s-w1: 101, k8s-w2: 102}
 
@@ -39,20 +41,29 @@
     - name: Check the VM target and deploy mode
       ansible.builtin.assert:
         that:
-          - _vm_target in _vm_ids
+          - _vm_target == 'auto' or _vm_target in _vm_ids
           - _deploy_mode in ['normal', 'kube']
         fail_msg: >-
-          vm_target must be one of {{ _vm_ids.keys() | list }} and deploy_mode normal or kube.
+          vm_target must be one of {{ ['auto'] + _vm_ids.keys() | list }} and deploy_mode normal or kube.
           Got vm_target='{{ _vm_target }}', deploy_mode='{{ _deploy_mode }}'.
         quiet: true
+
+    - name: kube - the scheduler picks the node
+      ansible.builtin.assert:
+        that: _vm_target == 'auto'
+        fail_msg: >-
+          ERROR: with deploy_mode=kube the Kubernetes scheduler picks the node, so vm_target must be
+          auto. Got '{{ _vm_target }}'. Nothing was changed.
+        quiet: true
+      when: _deploy_mode == 'kube'
 
     - name: normal - add the VM that runs the Docker container
       ansible.builtin.add_host:
         name: auth-service-vm
         groups: auth_service_target
-        ansible_host: "{{ _net_prefix }}.{{ _vm_ids[_vm_target] }}"
+        ansible_host: "{{ _net_prefix }}.{{ _vm_ids[_docker_vm] }}"
         ansible_user: ubuntu
-        vm_name: "{{ _vm_target }}"
+        vm_name: "{{ _docker_vm }}"
       when: _deploy_mode == 'normal' and _service == 'auth-service'
 
     - name: kube - add the control plane (kubectl runs there)
@@ -61,7 +72,6 @@
         groups: kube_control_plane
         ansible_host: "{{ _net_prefix }}.100"
         ansible_user: ubuntu
-        k8s_node: "{{ _vm_target }}"
       when: _deploy_mode == 'kube' and _service == 'auth-service'
 
 - name: Deploy the authentication service

@@ -1,7 +1,7 @@
 ---
 # Settings shared by every deploy_mode=kube deployment (loaded with vars_files).
 # Per-app settings (memory, ports) live in each app's role defaults.
-kube_namespace: dearlavion
+kube_namespace: dearlavion-dev-ns
 kube_pull_secret: ghcr-pull
 kube_rollout_timeout: 300s
 kube_health_retries: 12

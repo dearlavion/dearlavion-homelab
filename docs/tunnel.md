@@ -32,18 +32,18 @@ Rebuilding the `devops` VM removes the connector: run `apply` again.
 | Option | Choices | Default |
 |---|---|---|
 | `deploy_mode` | `normal`, `kube` | `normal` |
-| `vm_target` | `devops` (normal only), `k8s-w1`, `k8s-w2` | `devops` |
+| `vm_target` | `auto`, `devops`, `k8s-w1`, `k8s-w2` | `auto` (= `devops` in `normal` mode) |
 
 | | `normal` | `kube` |
 |---|---|---|
-| Connector | Docker container on `vm_target` | 1 pod on node `vm_target`, namespace `dearlavion` |
+| Connector | Docker container on `vm_target` | 1 pod on a worker the scheduler picks, namespace `dearlavion-dev-ns` |
 | Tunnel | `homelab` | `homelab-k8s` (separate) |
 | Hostname | `security.travelbesty.store` | `security-k8s.travelbesty.store` (test) |
 | Goes to | `192.168.8.101:8080` (Docker UI) | `security-ui` Service in the cluster |
 
 - `normal` is refused on a k3s node. Its route always points to the Docker UI on `k8s-w1`, whatever
   VM runs the connector.
-- `kube` needs the UI deployed with `deploy_mode=kube`. It never changes the live hostname.
+- `kube` needs the UI deployed with `deploy_mode=kube` and `vm_target=auto`. It never changes the live hostname.
 - For `status`, pick the same `deploy_mode` you applied. `vm_target` is not used by `status`.
 
 ### Before the first `kube` apply
@@ -55,7 +55,7 @@ Rebuilding the `devops` VM removes the connector: run `apply` again.
    (comma-separated) and redeploy auth with `deploy_mode=kube`.
 
 To take the test address down: remove the `homelab-k8s` tunnel and its DNS record in Cloudflare, and
-on `k8s-cp` run `sudo k3s kubectl delete deployment/cloudflared secret/cloudflared-token -n dearlavion`.
+on `k8s-cp` run `sudo k3s kubectl delete deployment/cloudflared secret/cloudflared-token -n dearlavion-dev-ns`.
 Moving the live hostname to the cluster is not covered yet: do not just add it to the kube routes,
 because a later `normal` apply would point it back.
 

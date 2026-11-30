@@ -55,6 +55,6 @@
 - name: Show where to open it
   ansible.builtin.debug:
     msg: >-
-      UI is running on {{ k8s_node }}: http://{{ ansible_host }}:{{ security_ui_kube_node_port }} (LAN).
+      UI is running: http://{{ ansible_host }}:{{ security_ui_kube_node_port }} (LAN, works on any node IP).
       Login needs HTTPS while the session cookie is Secure; the Cloudflare tunnel still points to
       the Docker UI.

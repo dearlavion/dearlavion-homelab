@@ -1,6 +1,6 @@
 ---
-# Shared by the app roles. Runs on the control plane. Needs: k8s_node, kube_registry, kube_registry_user/_token.
-- name: Check the cluster and the target node
+# Shared by the app roles. Runs on the control plane. Needs: kube_registry, kube_registry_user/_token.
+- name: Check the cluster and its workers
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/check_node.yml"
 
 - name: Namespace

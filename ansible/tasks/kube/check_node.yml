@@ -1,5 +1,5 @@
 ---
-# Runs on the control plane. Changes nothing. Needs: k8s_node.
+# Runs on the control plane. Changes nothing.
 - name: Is k3s running here?
   ansible.builtin.command: systemctl is-active k3s
   register: kube_k3s
@@ -14,17 +14,26 @@
       or install). Nothing was changed.
     quiet: true
 
-- name: Look up the target node
-  ansible.builtin.command: >-
-    k3s kubectl get node {{ k8s_node }} --ignore-not-found
-    -o jsonpath={.status.conditions[?(@.type=="Ready")].status}
-  register: kube_node
+# The scheduler picks the node, so all that is needed is at least one Ready worker.
+- name: Look up the worker nodes
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - nodes
+      - -l
+      - "!node-role.kubernetes.io/control-plane"
+      - -o
+      - 'jsonpath={range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Ready")].status} {end}'
+  register: kube_workers
   changed_when: false
 
-- name: The target node must be in the cluster and Ready
+- name: At least one worker must be Ready
   ansible.builtin.assert:
-    that: kube_node.stdout == 'True'
+    that: "'=True' in kube_workers.stdout"
     fail_msg: >-
-      ERROR: {{ k8s_node }} is {{ 'not Ready' if kube_node.stdout else 'not part of the cluster' }}.
-      Join it with homelab-kubernetes (install), or pick another vm_target. Nothing was changed.
+      ERROR: the cluster has no Ready worker node (workers:
+      {{ kube_workers.stdout | trim | default('none', true) }}). Join one with homelab-kubernetes
+      (install). Nothing was changed.
     quiet: true
