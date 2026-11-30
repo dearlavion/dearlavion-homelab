@@ -7,7 +7,7 @@ Playbook: `ansible/playbook/tunnel.yml`, role: `ansible/roles/cloudflared/`
 Browser ──HTTPS──► Cloudflare (DNS + certificate + optional login)
                        │  tunnel: opened OUTWARD by the connector, so no router ports
                        ▼
-        devops (.103): cloudflared container ─► k8s-w1 (.101): security-ui :8080 (nginx) ─► auth-service :9081
+        devops (.103): cloudflared container ─► k3s NodePort via k8s-w1 (.101:30080) ─► security-ui pod ─► auth Service :9081
 ```
 
 Nothing is opened on your router. HTTPS is Cloudflare's certificate (automatic and free).
@@ -39,9 +39,9 @@ Rebuilding the `devops` VM removes the connector: run `apply` again.
 | Connector | Docker container on `vm_target` | 1 pod on a worker the scheduler picks, namespace `dearlavion-dev-ns` |
 | Tunnel | `homelab` | `homelab-k8s` (separate) |
 | Hostname | `security.travelbesty.store` | `security-k8s.travelbesty.store` (test) |
-| Goes to | `192.168.8.101:8080` (Docker UI) | `security-ui` Service in the cluster |
+| Goes to | `192.168.8.101:30080` (UI in k3s, NodePort) | `security-ui` Service in the cluster |
 
-- `normal` is refused on a k3s node. Its route always points to the Docker UI on `k8s-w1`, whatever
+- `normal` is refused on a k3s node. Its route always points to the k3s UI through `k8s-w1:30080`, whatever
   VM runs the connector.
 - `kube` needs the UI deployed with `deploy_mode=kube` and `vm_target=auto`. It never changes the live hostname.
 - For `status`, pick the same `deploy_mode` you applied. `vm_target` is not used by `status`.
@@ -111,7 +111,7 @@ Commit and push the homelab changes to `dev` first. Then run, one after the othe
    adds the UI's `https://` origin, and keeps the `security` tenant.
 2. **homelab-frontend → `security-ui`**: installs the hardened nginx config (see below).
 3. **homelab-cloudflare-tunnel → `apply`**: creates the tunnel `homelab`, its route
-   `security.travelbesty.store → http://192.168.8.101:8080`, the DNS record (CNAME, proxied), starts the
+   `security.travelbesty.store → http://192.168.8.101:30080`, the DNS record (CNAME, proxied), starts the
    `cloudflared` container on `devops` (default), then checks the tunnel is healthy and the public URL answers.
 
 First run of any workflow also builds the toolbox image (a new collection was added), which takes a few minutes.
@@ -159,12 +159,12 @@ Run **homelab-cloudflare-tunnel → apply**. The DNS record and route are create
 | `zone ... is 'pending'` in the run | Nameservers not switched yet. Finish Part 1 step 3 and wait for **Active**. |
 | `401`/`403` from the Cloudflare API in the run | Token missing a permission or scoped to the wrong zone. Recreate it as in Part 1 step 5. |
 | Browser: **Error 1033** | The tunnel is not connected. On the connector VM (`devops`): `sudo docker logs --tail 30 cloudflared`. |
-| Browser: **502 Bad gateway** | The UI is down or the route points to the wrong address. `sudo docker ps` on k8s-w1; `curl -I http://127.0.0.1:8080`. |
+| Browser: **502 Bad gateway** | The UI is down or the route points to the wrong address. On `devops`: `curl -I http://192.168.8.101:30080`. On `k8s-cp`: `sudo k3s kubectl get pods,svc -n dearlavion-dev-ns`. |
 | Browser: **404** from Cloudflare | The hostname is not in `cloudflared_routes`. Add it and apply again. |
 | Page loads but login loops or fails | Auth service not redeployed with the secure cookie, or `security` missing in `CUSTOMERS`. Redeploy the auth service. |
 | "Unknown customer" | `security` is not in `auth_service_customers`. |
 | **429** / `503` on login | The rate limit. Wait a minute. |
-| Works on the LAN `http://192.168.8.101:8080` but cannot log in | Expected: Secure cookies are not kept over plain HTTP. Use the `https://` name. |
+| Works on the LAN `http://192.168.8.101:30080` but cannot log in | Expected: Secure cookies are not kept over plain HTTP. Use the `https://` name. |
 
 Commands (the UI is on `k8s-w1`: `ssh ubuntu@192.168.8.101`; cloudflared is on `devops`: `ssh ubuntu@192.168.8.103`):
 ```bash
