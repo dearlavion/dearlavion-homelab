@@ -10,10 +10,14 @@ GitHub secrets ─► workflow step env ─► docker run toolbox (on vm-runner)
 ```
 
 Nothing is installed or scripted on vm-runner: it only runs the toolbox container.
-The image itself is built and pushed by the **service's own repo** (`dearlavion-spring-authentication-service`,
-tag `:homelab`). This repo only pulls and runs it.
+The image (tag `:homelab`) is built from `dearlavion-spring-authentication-service`, either by this
+workflow or by that repo's own workflow.
 
-To build a new image and deploy it: in `dearlavion-spring-authentication-service`, **Actions → Homelab DEV →
+**homelab-services builds the image first by default** (`build` on, from `source_ref`, default
+`main`), then deploys it. Turn `build` off to redeploy the image already in the registry. Setup:
+[ci-setup.md](ci-setup.md#building-service-images-homelab-services).
+
+You can also build and deploy from the service repo: in `dearlavion-spring-authentication-service`, **Actions → Homelab DEV →
 Run workflow**, pick `vm_target` and `deploy_mode`. Pushing to `dev` does not deploy.
 
 ## VM target and deploy mode

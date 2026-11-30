@@ -5,7 +5,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | File | Deploys | Dropdown |
 |---|---|---|
 | `homelab-deploy-infra.yml` | Proxmox host, template, VMs. Can force a toolbox rebuild. | `target` (toolbox, infra, infra-vms:<vm>, rebuild:<vm>, ...) |
-| `homelab-services.yml` | Backend services (Docker on a VM) | `service` (auth-service) |
+| `homelab-services.yml` | Backend services (k3s, or Docker on a VM); builds the image first by default | `service` (auth-service, store-service), `build`, `source_ref` |
 | `homelab-frontend.yml` | UIs (Docker, nginx + SPA) | `app` (security-ui) |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
@@ -16,6 +16,33 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 It is tagged by a hash of `toolbox/` and built **only if that tag is not in GHCR
 yet** (first run, or after `toolbox/` changed). In `homelab-deploy-infra`, target
 `toolbox` forces a rebuild and deploys nothing.
+
+## Building service images (`homelab-services`)
+
+With `build` on (the default), a GitHub-hosted job checks out the service's repo at `source_ref`
+(default `main`), builds its `Dockerfile`, pushes `:homelab` and `:<commit>`, and only then deploys.
+If the build fails, nothing is deployed.
+
+- **`build` on:** you want the latest code of `source_ref` running. Check the branch first: it
+  replaces whatever `:homelab` was there.
+- **`build` off:** only deploy settings or secrets changed; the image already in the registry is used.
+
+A service repo's own **Homelab DEV** workflow still builds from the branch you run it on, then calls
+this workflow with `build` off, so nothing is built twice.
+
+One-time setup:
+
+1. If the service repos are private: homelab repo secret `SOURCE_REPO_TOKEN`, a fine-grained token
+   for `dearlavion-spring-authentication-service` and `dearlavion-spring-store-engine-service` with
+   **Contents: Read-only**. Without it the checkout fails with "Repository not found".
+2. For each image package that **already exists** (GitHub → Packages → the package → **Package
+   settings → Manage Actions access**): add `dearlavion-homelab` with the **Write** role. Without it
+   the push is refused (`403` / `permission_denied`).
+3. A package first created by this workflow belongs to the homelab repo. For that service's
+   **Homelab DEV** to push too, add the service repo there with **Write**. Also check that
+   `GHCR_TOKEN`'s account can read the package.
+
+A new service needs a line in the `APP` map of `homelab-services.yml` as well.
 
 All workflows share one `concurrency` group (`homelab-deploy`), so only one runs at a time.
 To add a service: add a role under `ansible/roles/`, a play in `playbook/services.yml`,
