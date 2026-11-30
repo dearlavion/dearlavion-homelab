@@ -2,6 +2,7 @@
 # frontend.yml — UIs run as Docker containers (nginx serving the built SPA). Run from ansible/:
 #
 #   TF_VAR_net_prefix=192.168.8 ansible-playbook playbook/frontend.yml -e "app=security-ui"
+#   (or app=travel-besty-ui, which needs the auth and store services deployed first)
 #
 # Same shape as services.yml: the VM is added by IP (net prefix + VM ID), so no Terraform run is
 # needed. Secrets come from the environment, see roles/<app>/defaults/main.yml.
@@ -18,7 +19,7 @@
 
   vars:
     _app: "{{ app | default('') }}"
-    _apps: [security-ui]
+    _apps: [security-ui, travel-besty-ui]
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
     _vm_target: "{{ vm_target | default('auto', true) }}"
     # normal (Docker) needs a real VM: auto means k8s-w1 there
@@ -65,13 +66,22 @@
         vm_name: "{{ _docker_vm }}"
       when: _deploy_mode == 'normal' and _app == 'security-ui'
 
+    - name: normal - add the VM for travel-besty-ui
+      ansible.builtin.add_host:
+        name: travel-besty-ui-vm
+        groups: travel_besty_ui_target
+        ansible_host: "{{ _net_prefix }}.{{ _vm_ids[_docker_vm] }}"
+        ansible_user: ubuntu
+        vm_name: "{{ _docker_vm }}"
+      when: _deploy_mode == 'normal' and _app == 'travel-besty-ui'
+
     - name: kube - add the control plane (kubectl runs there)
       ansible.builtin.add_host:
         name: k8s-control-plane
-        groups: kube_control_plane
+        groups: "kube_{{ _app | replace('-', '_') }}"
         ansible_host: "{{ _net_prefix }}.100"
         ansible_user: ubuntu
-      when: _deploy_mode == 'kube' and _app == 'security-ui'
+      when: _deploy_mode == 'kube'
 
 - name: Deploy the security UI
   hosts: security_ui_target
@@ -94,7 +104,7 @@
         name: security_ui
 
 - name: Deploy the security UI to Kubernetes
-  hosts: kube_control_plane
+  hosts: kube_security_ui
   gather_facts: false
   become: true
 
@@ -125,4 +135,58 @@
     - name: Deploy
       ansible.builtin.include_role:
         name: security_ui
+        tasks_from: kube
+
+- name: Deploy the Travel Besty UI
+  hosts: travel_besty_ui_target
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: This VM must not be a Kubernetes node
+      ansible.builtin.include_role:
+        name: vm_guard
+      vars:
+        vm_guard_vm_name: "{{ vm_name }}"
+
+    - name: Travel Besty UI role
+      ansible.builtin.include_role:
+        name: travel_besty_ui
+
+- name: Deploy the Travel Besty UI to Kubernetes
+  hosts: kube_travel_besty_ui
+  gather_facts: false
+  become: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/travel_besty_ui/defaults/main.yml"
+    - "{{ playbook_dir }}/../vars/kube.yml"
+
+  vars:
+    kube_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Check the required settings
+      ansible.builtin.include_role:
+        name: travel_besty_ui
+        tasks_from: check_settings
+
+    - name: Check the cluster, create the namespace and registry login
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/prepare.yml"
+      vars:
+        kube_registry: "{{ travel_besty_ui_registry }}"
+        kube_registry_user: "{{ travel_besty_ui_registry_user }}"
+        kube_registry_token: "{{ travel_besty_ui_registry_token }}"
+
+    - name: Deploy
+      ansible.builtin.include_role:
+        name: travel_besty_ui
         tasks_from: kube

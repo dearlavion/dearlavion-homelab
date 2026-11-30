@@ -15,6 +15,7 @@ on:
         default: auth-service
         options:
           - auth-service    # authentication service v3 -> k8s-w1 (docs/auth-service.md)
+          - store-service   # Travel Besty store engine (docs/travel-besty.md)
       deploy_mode:
         description: "kube = in the k3s cluster (default) | normal = Docker on a VM"
         required: true
@@ -86,6 +87,8 @@ jobs:
           AUTH_PROVISION_SECRET: ${{ secrets.AUTH_PROVISION_SECRET }}
           AUTH_SMTP_USERNAME: ${{ secrets.AUTH_SMTP_USERNAME }}
           AUTH_SMTP_PASSWORD: ${{ secrets.AUTH_SMTP_PASSWORD }}
+          STORE_MONGODB_URI: ${{ secrets.STORE_MONGODB_URI }}
+          STORE_INTERNAL_API_KEY: ${{ secrets.STORE_INTERNAL_API_KEY }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           GHCR_USER: ${{ vars.GHCR_USER }}
         run: |
@@ -102,6 +105,7 @@ jobs:
             -e AUTH_MONGODB_URI -e AUTH_JWT_SECRET -e AUTH_SERVICE_KEY \
             -e AUTH_PROVISION_SECRET -e GHCR_TOKEN -e GHCR_USER \
             -e AUTH_SMTP_USERNAME -e AUTH_SMTP_PASSWORD \
+            -e STORE_MONGODB_URI -e STORE_INTERNAL_API_KEY \
             "$IMAGE:$TOOLBOX_TAG" \
             bash /work/ci/run.sh
 

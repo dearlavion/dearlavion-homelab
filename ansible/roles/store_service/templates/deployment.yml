@@ -1,0 +1,59 @@
+# Kubernetes Deployment of the store service (deploy_mode=kube). Applied by tasks/kube.yml.
+# Variables (in double curly braces) come from this role's defaults/main.yml and ansible/vars/kube.yml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store-engine
+  namespace: "{{ kube_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: store-engine
+  template:
+    metadata:
+      labels:
+        app: store-engine
+      annotations:
+        # changes on every run: new settings apply and a new image under the same tag is pulled
+        homelab/deployed-at: "{{ kube_deployed_at }}"
+    spec:
+      # No node is named: the Kubernetes scheduler picks one. This only keeps the pod off the
+      # control plane.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      imagePullSecrets:
+        - name: "{{ kube_pull_secret }}"
+      containers:
+        - name: store-engine
+          image: "{{ store_service_image }}"
+          imagePullPolicy: Always
+          ports:
+            - containerPort: {{ store_service_port | int }}
+          envFrom:
+            - secretRef:
+                name: store-env
+          resources:
+            requests:
+              memory: "{{ store_service_kube_memory_request }}"
+            limits:
+              memory: "{{ store_service_kube_memory_limit }}"
+          # TCP checks: the app answers HTTP 200 even when Mongo is down (tasks/kube.yml checks that).
+          startupProbe:
+            tcpSocket:
+              port: {{ store_service_port | int }}
+            periodSeconds: 5
+            failureThreshold: 48
+          readinessProbe:
+            tcpSocket:
+              port: {{ store_service_port | int }}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: {{ store_service_port | int }}
+            periodSeconds: 20

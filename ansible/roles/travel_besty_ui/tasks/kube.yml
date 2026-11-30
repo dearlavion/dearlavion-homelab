@@ -1,0 +1,65 @@
+---
+# deploy_mode=kube (main.yml is the Docker deploy). Uses the same nginx.conf, pointed at the "auth"
+# and "store-engine" Services, so both must be deployed with deploy_mode=kube first.
+# (nginx resolves these names when it starts, so a missing Service would crash the pod.)
+- name: Are the backend Services there?
+  ansible.builtin.command: k3s kubectl get service {{ item }} -n {{ kube_namespace }} --ignore-not-found -o name
+  register: travel_besty_ui_kube_backends
+  changed_when: false
+  loop: [auth, store-engine]
+
+- name: The backends must be in the cluster first
+  ansible.builtin.assert:
+    that: item.stdout | length > 0
+    fail_msg: >-
+      ERROR: no "{{ item.item }}" service in the cluster. Run homelab-services (auth-service, then
+      store-service) with deploy_mode=kube first.
+    quiet: true
+  loop: "{{ travel_besty_ui_kube_backends.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: nginx config, Deployment and Service
+  vars:
+    travel_besty_ui_auth_upstream: "http://auth:{{ travel_besty_ui_auth_port }}"
+    travel_besty_ui_store_upstream: "http://store-engine:{{ travel_besty_ui_store_port }}"
+    _objects:
+      apiVersion: v1
+      kind: List
+      items:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: travel-besty-ui-nginx
+            namespace: "{{ kube_namespace }}"
+          data:
+            default.conf: >-
+              {{ lookup('ansible.builtin.template',
+                        role_path ~ '/templates/nginx.conf.j2') }}
+        # the Deployment: templates/deployment.yml
+        - "{{ lookup('ansible.builtin.template', role_path ~ '/templates/deployment.yml') | from_yaml }}"
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: travel-besty-ui
+            namespace: "{{ kube_namespace }}"
+          spec:
+            type: NodePort
+            selector: {app: travel-besty-ui}
+            ports:
+              - port: 80
+                targetPort: 80
+                nodePort: "{{ travel_besty_ui_kube_node_port | int }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _objects | to_json }}"
+  register: travel_besty_ui_apply
+
+- name: Wait for the rollout
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/rollout.yml"
+  vars:
+    kube_deployment_name: travel-besty-ui
+
+- name: Show where to open it
+  ansible.builtin.debug:
+    msg: "UI is running: http://{{ ansible_host }}:{{ travel_besty_ui_kube_node_port }} (LAN, works on any node IP)."

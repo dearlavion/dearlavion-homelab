@@ -1,0 +1,87 @@
+# Travel Besty (UI + store engine)
+
+| Piece | Role | Image (`:homelab`) | In k3s | Docker (`normal`) |
+|---|---|---|---|---|
+| Store engine | `store_service` | `ghcr.io/dearlavion/dearlavion-spring-store-engine-v2` | `store-engine:4010`, cluster only | port 4010 |
+| Storefront | `travel_besty_ui` | `ghcr.io/dearlavion/dearlavion-travel-besty-ui` | NodePort `30081` | port 8081 |
+
+```
+Browser ─► travel-besty-ui (nginx) ─┬─ /api/auth/...  ─► auth:9081
+                                    └─ /api/store/... ─► store-engine:4010 ─► auth:9081 (checks tokens)
+                                                              └─► MongoDB Atlas
+```
+
+Through the UI, the only auth endpoints are `login`, `register`, `me` and `admin/users`. Everything
+else under `/api/auth/` returns 404. Login and sign-up are limited to about 10 per minute per visitor.
+
+## One-time setup
+
+| Where | Type | Name | Value |
+|---|---|---|---|
+| homelab repo | Secret | `STORE_MONGODB_URI` | Atlas connection string **including the database name** (this decides which data the store shows) |
+| homelab repo | Secret | `STORE_INTERNAL_API_KEY` | optional (empty = random per deploy) |
+| both app repos | Secret | `HOMELAB_DISPATCH_TOKEN` | same token as in the auth repo |
+
+`GHCR_TOKEN`, `GHCR_USER`, `NET_PREFIX` and the `AUTH_*` secrets are the ones already used. The token
+must be able to read both new images. `travelbesty` is already in `auth_service_customers`.
+
+## Deploy, in this order
+
+1. Push the homelab changes to `dev`.
+2. **homelab-services → `auth-service`** (`kube`), if it is not already running in the cluster.
+3. Store engine repo: **Actions → Homelab DEV → Run workflow** (builds the image, then deploys `store-service`).
+4. UI repo: **Actions → Homelab DEV → Run workflow** (builds with the `homelab` configuration, then deploys `travel-besty-ui`).
+
+"Run workflow" appears only once the workflow file is on the repo's default branch.
+To redeploy without a new image, run `homelab-services` or `homelab-frontend` directly.
+
+Open `http://<node IP>:30081` (LAN). Login uses a bearer token, so it also works over plain HTTP,
+but the password is then sent unencrypted: use it on a trusted network only.
+
+## Admins and permissions
+
+A user is an admin when their role in the `travelbesty` tenant is `ADMIN` or `STAFF`. The store
+engine's username allowlist is deliberately empty here (`store_service_admin_usernames`). The UI
+still shows admin menus to a user named `admin`, but without an admin role the store engine rejects
+their admin calls.
+
+**First admin:** signing up in the store only creates a `USER`. With a superadmin account (security
+UI), create a `travelbesty` user with the Admin role, or give that role to an existing user. The
+store's own user pages cannot change roles.
+
+The store engine's admin routes need the role's permission: `read` (view), `create` (`POST`),
+`update` (`PUT`/`PATCH`), `delete`. A read-only admin can open admin pages, but changes are refused.
+The auth service applies the same rules to user management. This needs a store engine image built
+with permission checks; an older image lets any admin change data.
+
+## Passwords and sessions
+
+There is no password reset by email for store users. An admin sets a new password in **Admin →
+Users**. Logins last 24 hours by default, then the user logs in again.
+
+## Not deployed yet
+
+| Missing service | Effect |
+|---|---|
+| Master data | The option lists (destinations, seasons, activities ...) load from it. Expect the survey, kit builder and admin Master Data page to have no options. |
+| Payment | Submitting and reviewing payment proof does not work. |
+| Media | Admin photo uploads do not work. |
+| Notification | "Email my kit" uses `mailto:`; no newsletter email is sent. |
+
+## Public address
+
+Not included: the tunnel routes are unchanged, so the store is LAN only. To publish it later, add a
+route to `cloudflared_routes` (`roles/cloudflared/defaults/main.yml`) pointing to
+`http://<net prefix>.101:30081`, then run the tunnel workflow with `apply`. See [tunnel.md](tunnel.md).
+
+## After deploying, check
+
+Sign up, log in, open **Admin → Users** as a full admin, then try a change as a read-only admin (it
+should be refused).
+
+## Check it from the LAN
+
+```bash
+curl http://192.168.8.101:30081/api/store/health        # {"status":"UP"}
+curl -i http://192.168.8.101:30081/api/auth/auth/verify  # 404: not exposed
+```

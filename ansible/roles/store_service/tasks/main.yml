@@ -1,0 +1,67 @@
+---
+- name: Check the required settings
+  ansible.builtin.include_tasks: check_settings.yml
+
+# ---- Docker on the VM (the template only has the guest agent) ----
+- name: Install Docker and the Python Docker module
+  ansible.builtin.apt:
+    name: [docker.io, python3-docker]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Docker is enabled and running
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Log in to the registry
+  community.docker.docker_login:
+    registry_url: "{{ store_service_registry }}"
+    username: "{{ store_service_registry_user }}"
+    password: "{{ store_service_registry_token }}"
+  no_log: true
+
+# ---- The auth service must be reachable, or every signed-in request fails ----
+- name: The auth service answers
+  ansible.builtin.uri:
+    url: "{{ store_service_auth_url }}{{ store_service_auth_health_path }}"
+    return_content: true
+  register: store_service_upstream
+  failed_when: >-
+    store_service_upstream.status != 200
+    or (store_service_upstream.json | default({})).status | default('') != 'UP'
+
+# ---- The service ----
+# pull: always -> a new image under the same tag (:dev) replaces the container.
+# Changed env or image recreates it; nothing changed leaves it running.
+- name: Run the store service
+  community.docker.docker_container:
+    name: "{{ store_service_container_name }}"
+    image: "{{ store_service_image }}"
+    pull: always
+    state: started
+    restart_policy: unless-stopped
+    memory: "{{ store_service_memory }}"
+    published_ports:
+      - "{{ store_service_port }}:{{ store_service_port }}"
+    env: "{{ store_service_env | combine(store_service_extra_env) }}"
+  no_log: true
+  register: store_service_container
+
+# Runs on the VM itself, so it works even though the port is only reachable on the LAN.
+- name: Wait until the service answers its health check
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ store_service_port }}{{ store_service_health_path }}"
+    status_code: 200
+    return_content: true
+  register: store_service_health
+  # The service answers 200 even when Mongo is unreachable, with {"status":"DOWN"}.
+  until: store_service_health.status == 200 and (store_service_health.json | default({})).status | default('') == 'UP'
+  retries: "{{ store_service_health_retries }}"
+  delay: "{{ store_service_health_delay }}"
+
+- name: Remove dangling images left by earlier deploys
+  community.docker.docker_prune:
+    images: true

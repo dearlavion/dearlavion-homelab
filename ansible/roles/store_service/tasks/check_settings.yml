@@ -1,0 +1,19 @@
+---
+# Names only are reported, never values.
+- name: Work out which required settings are empty
+  ansible.builtin.set_fact:
+    store_service_missing: >-
+      {{ {
+        'STORE_MONGODB_URI (secret)': store_service_mongodb_uri,
+        'GHCR_TOKEN (secret)': store_service_registry_token,
+        'GHCR_USER (variable)': store_service_registry_user
+      } | dict2items | selectattr('value', 'equalto', '') | map(attribute='key') | list }}
+  no_log: true
+
+- name: Check the required secrets were passed in
+  ansible.builtin.assert:
+    that: store_service_missing | length == 0
+    fail_msg: >-
+      Missing in the homelab repo (Settings > Secrets and variables > Actions):
+      {{ store_service_missing | join(', ') }}. See docs/travel-besty.md.
+    quiet: true

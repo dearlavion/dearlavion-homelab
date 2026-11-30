@@ -1,0 +1,79 @@
+---
+# deploy_mode=kube. Runs on the control plane, after tasks/kube/prepare.yml. (main.yml is the Docker deploy.)
+# Both use the settings in this role's defaults.
+# The Service is named "store-engine" and is reachable inside the cluster only.
+# The auth service must be deployed with deploy_mode=kube first.
+- name: Is the auth Service there?
+  ansible.builtin.command: k3s kubectl get service auth -n {{ kube_namespace }} --ignore-not-found -o name
+  register: store_service_kube_auth_svc
+  changed_when: false
+
+- name: The auth service must be in the cluster first
+  ansible.builtin.assert:
+    that: store_service_kube_auth_svc.stdout | length > 0
+    fail_msg: >-
+      ERROR: no "auth" service in the cluster. Run homelab-services (auth-service) with
+      deploy_mode=kube first.
+    quiet: true
+
+- name: Settings and secrets
+  vars:
+    store_service_auth_url: "http://auth:{{ store_service_auth_port }}"
+    _env: "{{ store_service_env | combine(store_service_extra_env) }}"
+    _secret:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: store-env
+        namespace: "{{ kube_namespace }}"
+      stringData: "{{ dict(_env.keys() | zip(_env.values() | map('string'))) }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _secret | to_json }}"
+  no_log: true
+
+- name: Deployment and Service
+  vars:
+    _objects:
+      apiVersion: v1
+      kind: List
+      items:
+        # the Deployment: templates/deployment.yml
+        - "{{ lookup('ansible.builtin.template', role_path ~ '/templates/deployment.yml') | from_yaml }}"
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: store-engine
+            namespace: "{{ kube_namespace }}"
+          spec:
+            selector: {app: store-engine}
+            ports:
+              - port: "{{ store_service_port | int }}"
+                targetPort: "{{ store_service_port | int }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _objects | to_json }}"
+
+- name: Wait for the rollout
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/rollout.yml"
+  vars:
+    kube_deployment_name: store-engine
+
+# Asked through the Kubernetes API, since the Service is not exposed outside the cluster.
+- name: Health check
+  block:
+    - name: Wait until the service reports UP (includes MongoDB)
+      ansible.builtin.command: >-
+        k3s kubectl get --raw
+        /api/v1/namespaces/{{ kube_namespace }}/services/store-engine:{{ store_service_port }}/proxy{{ store_service_health_path }}
+      register: store_service_kube_health
+      until: store_service_kube_health.rc == 0 and (store_service_kube_health.stdout | from_json).status | default('') == 'UP'
+      retries: "{{ kube_health_retries }}"
+      delay: "{{ kube_health_delay }}"
+      changed_when: false
+  rescue:
+    - name: The service is not healthy
+      ansible.builtin.fail:
+        msg: >-
+          ERROR: store-engine is running but did not report UP. Check the MongoDB connection (Atlas IP access
+          list, STORE_MONGODB_URI). Logs: sudo k3s kubectl logs -n {{ kube_namespace }} deployment/store-engine

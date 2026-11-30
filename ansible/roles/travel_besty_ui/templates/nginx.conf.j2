@@ -1,0 +1,61 @@
+# Managed by Ansible (roles/travel_besty_ui). Replaces the nginx.conf baked into the image.
+
+# Behind a Cloudflare Tunnel the browser uses https, but nginx itself only sees http.
+map $http_x_forwarded_proto $fwd_proto {
+  default $http_x_forwarded_proto;
+  ""      $scheme;
+}
+
+# Brute-force guard for login and sign-up, per visitor. The key is the client IP Cloudflare adds;
+# requests without it (LAN) are keyed by the connecting address.
+map $http_cf_connecting_ip $tb_client {
+  default $http_cf_connecting_ip;
+  ""      $binary_remote_addr;
+}
+limit_req_zone $tb_client zone=tb_auth:10m rate=10r/m;
+
+server {
+  listen 80;
+  root /usr/share/nginx/html;
+  # The homelab build renders in the browser, so its page is index.csr.html.
+  index index.csr.html;
+  client_max_body_size {{ travel_besty_ui_max_upload }};
+
+  # These calls come from this same site, so CORS does not apply. Dropping Origin stops the
+  # backends from rejecting them when they are opened under an address they do not list.
+  proxy_set_header Origin "";
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $fwd_proto;
+
+  # The ONLY auth endpoints the storefront uses. Everything else under /api/auth/ (token verify,
+  # internal lookups, superadmin, password reset ...) is not reachable through this site.
+  location ~ ^/api/auth/auth/(login|register)$ {
+    limit_req zone=tb_auth burst=10 nodelay;
+    rewrite ^/api/auth/(.*)$ /$1 break;
+    proxy_pass {{ travel_besty_ui_auth_upstream }};
+  }
+
+  # These check the Bearer token themselves (admin/users needs an admin).
+  location ~ ^/api/auth/(auth/me$|admin/users(/|$)) {
+    rewrite ^/api/auth/(.*)$ /$1 break;
+    proxy_pass {{ travel_besty_ui_auth_upstream }};
+  }
+
+  location /api/auth/ {
+    return 404;
+  }
+
+  # Store service API. Its API docs are not exposed.
+  location ~ ^/api/store/(swagger-ui|v3/api-docs) {
+    return 404;
+  }
+
+  location /api/store/ {
+    proxy_pass {{ travel_besty_ui_store_upstream }}/;
+  }
+
+  location / {
+    try_files $uri $uri/ /index.csr.html;
+  }
+}

@@ -2,6 +2,7 @@
 # services.yml — backend services run as Docker containers on the VMs. Run from ansible/:
 #
 #   TF_VAR_net_prefix=192.168.8 ansible-playbook playbook/services.yml -e "service=auth-service"
+#   (or service=store-service, which needs the auth service deployed first)
 #
 # The VM is added by IP (net prefix + VM ID), so this works without a Terraform run
 # (which is the only thing that writes inventory/k8s.ini). Secrets come from the environment,
@@ -19,7 +20,7 @@
 
   vars:
     _service: "{{ service | default('') }}"
-    _services: [auth-service]
+    _services: [auth-service, store-service]
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
     _vm_target: "{{ vm_target | default('auto', true) }}"
     # normal (Docker) needs a real VM: auto means k8s-w1 there
@@ -66,13 +67,22 @@
         vm_name: "{{ _docker_vm }}"
       when: _deploy_mode == 'normal' and _service == 'auth-service'
 
+    - name: normal - add the VM for store-service
+      ansible.builtin.add_host:
+        name: store-service-vm
+        groups: store_service_target
+        ansible_host: "{{ _net_prefix }}.{{ _vm_ids[_docker_vm] }}"
+        ansible_user: ubuntu
+        vm_name: "{{ _docker_vm }}"
+      when: _deploy_mode == 'normal' and _service == 'store-service'
+
     - name: kube - add the control plane (kubectl runs there)
       ansible.builtin.add_host:
         name: k8s-control-plane
-        groups: kube_control_plane
+        groups: "kube_{{ _service | replace('-', '_') }}"
         ansible_host: "{{ _net_prefix }}.100"
         ansible_user: ubuntu
-      when: _deploy_mode == 'kube' and _service == 'auth-service'
+      when: _deploy_mode == 'kube'
 
 - name: Deploy the authentication service
   hosts: auth_service_target
@@ -95,7 +105,7 @@
         name: auth_service
 
 - name: Deploy the authentication service to Kubernetes
-  hosts: kube_control_plane
+  hosts: kube_auth_service
   gather_facts: false
   become: true
 
@@ -126,4 +136,58 @@
     - name: Deploy
       ansible.builtin.include_role:
         name: auth_service
+        tasks_from: kube
+
+- name: Deploy the store service
+  hosts: store_service_target
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: This VM must not be a Kubernetes node
+      ansible.builtin.include_role:
+        name: vm_guard
+      vars:
+        vm_guard_vm_name: "{{ vm_name }}"
+
+    - name: Store service role
+      ansible.builtin.include_role:
+        name: store_service
+
+- name: Deploy the store service to Kubernetes
+  hosts: kube_store_service
+  gather_facts: false
+  become: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/store_service/defaults/main.yml"
+    - "{{ playbook_dir }}/../vars/kube.yml"
+
+  vars:
+    kube_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Check the required settings
+      ansible.builtin.include_role:
+        name: store_service
+        tasks_from: check_settings
+
+    - name: Check the cluster, create the namespace and registry login
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/prepare.yml"
+      vars:
+        kube_registry: "{{ store_service_registry }}"
+        kube_registry_user: "{{ store_service_registry_user }}"
+        kube_registry_token: "{{ store_service_registry_token }}"
+
+    - name: Deploy
+      ansible.builtin.include_role:
+        name: store_service
         tasks_from: kube

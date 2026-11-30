@@ -1,0 +1,40 @@
+---
+# Role: travel_besty_ui
+# Runs the Travel Besty storefront (Angular app served by nginx, GHCR image).
+# Same-origin proxy: the browser only talks to this container. nginx forwards /api/auth/ to the auth
+# service and /api/store/ to the store service. The image must be built with the "homelab" Angular
+# configuration, which calls those two paths.
+
+# ---- Where (same VM as the auth and store services by default) ----
+travel_besty_ui_vm_id: 101                     # k8s-w1
+travel_besty_ui_vm_user: ubuntu
+
+# ---- What ----
+travel_besty_ui_image: ghcr.io/dearlavion/dearlavion-travel-besty-ui:homelab
+travel_besty_ui_container_name: travel-besty-ui
+travel_besty_ui_port: 8081                     # published on the VM (8080 is the security UI)
+travel_besty_ui_memory: 128m
+travel_besty_ui_config_dir: /etc/travel-besty-ui    # rendered nginx.conf lives here, mounted read-only
+travel_besty_ui_max_upload: 50m                # same limit as the store service
+
+# ---- Where the backends are (normal mode: containers on this VM; kube mode: Services) ----
+travel_besty_ui_auth_port: 9081
+travel_besty_ui_auth_upstream: "http://{{ ansible_host }}:{{ travel_besty_ui_auth_port }}"
+travel_besty_ui_auth_health_path: /actuator/health
+travel_besty_ui_store_port: 4010
+travel_besty_ui_store_upstream: "http://{{ ansible_host }}:{{ travel_besty_ui_store_port }}"
+travel_besty_ui_store_health_path: /health
+
+# ---- GHCR login so the VM can pull the (private) image; read-only token ----
+travel_besty_ui_registry: ghcr.io
+travel_besty_ui_registry_user: "{{ lookup('env', 'GHCR_USER') }}"
+travel_besty_ui_registry_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
+
+# ---- Check after deploy ----
+travel_besty_ui_health_retries: 20
+travel_besty_ui_health_delay: 3
+
+# ---- deploy_mode=kube only (shared kube settings: ansible/vars/kube.yml) ----
+travel_besty_ui_kube_memory_request: 32Mi
+travel_besty_ui_kube_memory_limit: 128Mi
+travel_besty_ui_kube_node_port: 30081          # the UI on every node's IP, LAN only

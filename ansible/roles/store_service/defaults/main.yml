@@ -1,0 +1,70 @@
+---
+# Role: store_service
+# Runs the Travel Besty store engine (Spring Boot, GHCR image): products, cart, orders, kits, admin.
+# Same shape as auth_service. In normal mode the VM is picked by ID: IP = <net_prefix>.<vm_id>.
+
+# ---- Where ----
+store_service_vm_id: 101                   # k8s-w1
+store_service_vm_user: ubuntu
+
+# ---- What ----
+store_service_image: ghcr.io/dearlavion/dearlavion-spring-store-engine-v2:homelab
+store_service_container_name: store-service
+store_service_port: 4010
+store_service_memory: 768m
+# Keeps the image's own JVM flags (Mongo Atlas DNS fix) and caps the heap inside the memory limit.
+store_service_java_tool_options: >-
+  -Djava.net.preferIPv4Stack=true
+  -Dsun.net.inetaddr.ttl=60
+  -Dsun.net.inetaddr.negative.ttl=10
+  -XX:MaxRAMPercentage=70
+
+# ---- App settings (not secret) ----
+# Where tokens are verified. Normal mode: the auth container on the same VM.
+# Kube mode replaces this with the "auth" Service (tasks/kube.yml).
+store_service_auth_port: 9081
+store_service_auth_url: "http://{{ ansible_host }}:{{ store_service_auth_port }}"
+store_service_auth_health_path: /actuator/health
+store_service_customer: travelbesty        # tokens from any other tenant are rejected
+# Usernames that are admins whatever their role. Empty on purpose: the app's own default is "admin",
+# and with public sign-up whoever registers that name first would become an admin.
+# Admins come from the auth role (ADMIN or STAFF).
+store_service_admin_usernames: ""
+# Browsers reach this service through the UI's nginx, which is same-origin, so CORS is not used.
+store_service_frontend_origin: "https://travelbesty.store"
+store_service_catalog_cache_enabled: "true"
+store_service_extra_env: {}                # any other env var from the service README
+
+# ---- Secrets: read from the CI container's environment (GitHub Actions secrets) ----
+store_service_mongodb_uri: "{{ lookup('env', 'STORE_MONGODB_URI') }}"
+# Optional: only used for calls to the notification and media services (not deployed here yet).
+# Empty = a random value per deploy, so the public default in the app's source is never in use.
+store_service_internal_api_key: >-
+  {{ lookup('env', 'STORE_INTERNAL_API_KEY')
+     or lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}
+
+# ---- GHCR login so the VM can pull the (private) image; use a read-only token ----
+store_service_registry: ghcr.io
+store_service_registry_user: "{{ lookup('env', 'GHCR_USER') }}"
+store_service_registry_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
+
+# ---- Health check after deploy ----
+store_service_health_path: /health
+store_service_health_retries: 30
+store_service_health_delay: 5
+
+# ---- deploy_mode=kube only (shared kube settings: ansible/vars/kube.yml) ----
+store_service_kube_memory_request: 384Mi
+store_service_kube_memory_limit: 768Mi
+
+# ---- Environment of the container (Docker and Kubernetes deploys both use this) ----
+store_service_env:
+  PORT: "{{ store_service_port | string }}"
+  MONGODB_URI: "{{ store_service_mongodb_uri }}"
+  AUTH_SERVER_URL: "{{ store_service_auth_url }}"
+  EXPECTED_CUSTOMER: "{{ store_service_customer }}"
+  ADMIN_USERNAMES: "{{ store_service_admin_usernames }}"
+  FRONTEND_ORIGIN: "{{ store_service_frontend_origin }}"
+  CATALOG_CACHE_ENABLED: "{{ store_service_catalog_cache_enabled }}"
+  INTERNAL_API_KEY: "{{ store_service_internal_api_key | trim }}"
+  JAVA_TOOL_OPTIONS: "{{ store_service_java_tool_options | trim }}"

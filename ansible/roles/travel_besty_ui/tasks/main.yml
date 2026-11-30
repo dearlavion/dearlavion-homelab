@@ -1,0 +1,80 @@
+---
+- name: Check the required settings
+  ansible.builtin.include_tasks: check_settings.yml
+
+# ---- Docker on the VM (the template only has the guest agent; a no-op if auth_service ran first) ----
+- name: Install Docker and the Python Docker module
+  ansible.builtin.apt:
+    name: [docker.io, python3-docker]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Docker is enabled and running
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Log in to the registry
+  community.docker.docker_login:
+    registry_url: "{{ travel_besty_ui_registry }}"
+    username: "{{ travel_besty_ui_registry_user }}"
+    password: "{{ travel_besty_ui_registry_token }}"
+  no_log: true
+
+# ---- Both backends must be reachable from this VM, or the API calls from the UI fail ----
+- name: The backends answer on their upstream addresses
+  ansible.builtin.uri:
+    url: "{{ item }}"
+    return_content: true
+  register: travel_besty_ui_upstream
+  failed_when: >-
+    travel_besty_ui_upstream.status != 200
+    or (travel_besty_ui_upstream.json | default({})).status | default('') != 'UP'
+  loop:
+    - "{{ travel_besty_ui_auth_upstream }}{{ travel_besty_ui_auth_health_path }}"
+    - "{{ travel_besty_ui_store_upstream }}{{ travel_besty_ui_store_health_path }}"
+
+# ---- nginx config + container ----
+- name: Config folder
+  ansible.builtin.file:
+    path: "{{ travel_besty_ui_config_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Render nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "{{ travel_besty_ui_config_dir }}/nginx.conf"
+    mode: "0644"
+  register: travel_besty_ui_conf
+
+# pull: always -> a new image under the same tag replaces the container.
+# A bind-mounted file changing does not recreate a container by itself, hence `restart`.
+- name: Run the Travel Besty UI
+  community.docker.docker_container:
+    name: "{{ travel_besty_ui_container_name }}"
+    image: "{{ travel_besty_ui_image }}"
+    pull: always
+    state: started
+    restart: "{{ travel_besty_ui_conf.changed }}"
+    restart_policy: unless-stopped
+    memory: "{{ travel_besty_ui_memory }}"
+    published_ports:
+      - "{{ travel_besty_ui_port }}:80"
+    volumes:
+      - "{{ travel_besty_ui_config_dir }}/nginx.conf:/etc/nginx/conf.d/default.conf:ro"
+
+- name: Wait until the UI is served
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ travel_besty_ui_port }}/"
+    status_code: 200
+  register: travel_besty_ui_health
+  until: travel_besty_ui_health.status == 200
+  retries: "{{ travel_besty_ui_health_retries }}"
+  delay: "{{ travel_besty_ui_health_delay }}"
+
+- name: Remove dangling images left by earlier deploys
+  community.docker.docker_prune:
+    images: true
