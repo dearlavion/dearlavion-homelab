@@ -1,5 +1,7 @@
 # homelab-frontend.yml
-# UIs deployed as Docker containers (nginx + built SPA) on the VMs (ansible/roles/<app>).
+# UIs (nginx + built SPA) deployed to k3s or as Docker containers on the VMs (ansible/roles/<app>).
+# By default it first builds the UI's image from its own repo, then deploys it. The UI repos'
+# "Homelab DEV" workflows build the image themselves and call this one with build=false.
 # Manual only: Actions -> homelab-frontend -> Run workflow (pick an app).
 # Uses the toolbox image (Ansible + Terraform). If that image does not exist yet, this workflow
 # builds it first (build-toolbox.yml; tag = hash of toolbox/).
@@ -16,6 +18,16 @@ on:
         options:
           - security-ui    # security (superadmin) UI -> k8s-w1 (docs/security-ui.md)
           - travel-besty-ui  # Travel Besty storefront (docs/travel-besty.md)
+      build:
+        description: "Build the UI image first (off = deploy the image already in the registry)"
+        required: true
+        type: boolean
+        default: true
+      source_ref:
+        description: "Build only: branch, tag or commit of the UI repo"
+        required: true
+        type: string
+        default: main
       deploy_mode:
         description: "kube = in the k3s cluster (default) | normal = Docker on a VM"
         required: true
@@ -57,10 +69,72 @@ jobs:
       packages: write
 
   # ----------------------------
-  # 2. vm-runner: pull the toolbox and deploy
+  # 2. GitHub: build the UI image from its own repo (skipped when build is off)
+  #    Needs: SOURCE_REPO_TOKEN to read a private UI repo, and this repo given
+  #    Write access to the image's package (docs/ci-setup.md).
+  # ----------------------------
+  build-app:
+    if: inputs.build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # repo and image share the name. Add a line here for every new UI.
+      APP: >-
+        ${{ fromJSON('{"security-ui":"dearlavion-security-ui",
+        "travel-besty-ui":"dearlavion-travel-besty-ui"}')[inputs.app] }}
+      # Travel Besty must be built with its "homelab" Angular configuration (same-origin /api paths);
+      # without this argument its Dockerfile makes the production build. security-ui needs none.
+      BUILD_ARGS: ${{ inputs.app == 'travel-besty-ui' && 'BUILD_CONFIG=homelab' || '' }}
+
+    steps:
+      - name: Checkout the UI repo
+        uses: actions/checkout@v4
+        with:
+          repository: dearlavion/${{ env.APP }}
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Remember the commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # :homelab is what the homelab pulls; :<sha> lets you pin or roll back to an exact build.
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: ${{ env.BUILD_ARGS }}
+          push: true
+          tags: |
+            ghcr.io/dearlavion/${{ env.APP }}:homelab
+            ghcr.io/dearlavion/${{ env.APP }}:${{ steps.source.outputs.sha }}
+          cache-from: type=gha,scope=${{ env.APP }}
+          cache-to: type=gha,mode=max,scope=${{ env.APP }}
+
+  # ----------------------------
+  # 3. vm-runner: pull the toolbox and deploy
   # ----------------------------
   deploy:
-    needs: build-toolbox
+    needs: [build-toolbox, build-app]
+    # Run when the build succeeded or was switched off, never after a failed build
+    # (which would redeploy the old image and look like success).
+    if: >-
+      !cancelled() && needs.build-toolbox.result == 'success'
+      && (needs.build-app.result == 'success' || needs.build-app.result == 'skipped')
     runs-on: [self-hosted, proxmox-deploy]
     permissions:
       contents: read

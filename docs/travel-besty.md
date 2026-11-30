@@ -31,12 +31,12 @@ must be able to read both new images. `travelbesty` is already in `auth_service_
 2. **homelab-services → `auth-service`** (`kube`), if it is not already running in the cluster.
 3. **homelab-services → `store-service`** (`kube`, `build` on, `source_ref` `main`): builds the image
    from the store engine repo, then deploys it. The store engine repo's **Homelab DEV** does the same
-   from its side. Needs the one-time setup in [ci-setup.md](ci-setup.md#building-service-images-homelab-services).
-4. UI repo: **Actions → Homelab DEV → Run workflow** (builds with the `homelab` configuration, then deploys `travel-besty-ui`).
+   from its side. Needs the one-time setup in [ci-setup.md](ci-setup.md#building-service-images).
+4. **homelab-frontend → `travel-besty-ui`** (`kube`, `build` on, `source_ref` `main`): builds with the
+   `homelab` configuration, then deploys. The UI repo's **Homelab DEV** does the same from its side.
 
 "Run workflow" appears only once the workflow file is on the repo's default branch.
-To redeploy without a new image, run `homelab-services` with `build` off, or `homelab-frontend`
-(which never builds: the UI image comes from the UI repo's workflow).
+To redeploy without a new image, run `homelab-services` or `homelab-frontend` with `build` off.
 
 On the LAN, open `http://<node IP>:30081`. Login uses a bearer token, so it also works over plain HTTP,
 but the password is then sent unencrypted: use it on a trusted network only.

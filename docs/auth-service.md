@@ -15,7 +15,7 @@ workflow or by that repo's own workflow.
 
 **homelab-services builds the image first by default** (`build` on, from `source_ref`, default
 `main`), then deploys it. Turn `build` off to redeploy the image already in the registry. Setup:
-[ci-setup.md](ci-setup.md#building-service-images-homelab-services).
+[ci-setup.md](ci-setup.md#building-service-images).
 
 You can also build and deploy from the service repo: in `dearlavion-spring-authentication-service`, **Actions → Homelab DEV →
 Run workflow**, pick `vm_target` and `deploy_mode`. Pushing to `dev` does not deploy.

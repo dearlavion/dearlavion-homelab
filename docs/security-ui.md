@@ -1,7 +1,9 @@
 # Security UI → k8s-w1 (Docker)
 
-Workflow: **Actions → homelab-frontend → Run workflow → app `security-ui`**
-(or, to build a new image first: in `dearlavion-security-ui`, **Actions → Homelab DEV → Run workflow**, pick
+Workflow: **Actions → homelab-frontend → Run workflow → app `security-ui`**. It builds the image
+first by default (`build` on, `source_ref` `main`); turn `build` off to redeploy the existing image
+([ci-setup.md](ci-setup.md#building-service-images)).
+(or build and deploy from the UI repo: in `dearlavion-security-ui`, **Actions → Homelab DEV → Run workflow**, pick
 `vm_target` and `deploy_mode`). Pushing to `dev` does not deploy.
 
 ```
