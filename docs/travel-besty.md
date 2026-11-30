@@ -38,7 +38,7 @@ must be able to read both new images. `travelbesty` is already in `auth_service_
 To redeploy without a new image, run `homelab-services` with `build` off, or `homelab-frontend`
 (which never builds: the UI image comes from the UI repo's workflow).
 
-Open `http://<node IP>:30081` (LAN). Login uses a bearer token, so it also works over plain HTTP,
+On the LAN, open `http://<node IP>:30081`. Login uses a bearer token, so it also works over plain HTTP,
 but the password is then sent unencrypted: use it on a trusted network only.
 
 ## Admins and permissions
@@ -71,11 +71,25 @@ Users**. Logins last 24 hours by default, then the user logs in again.
 | Media | Admin photo uploads do not work. |
 | Notification | "Email my kit" uses `mailto:`; no newsletter email is sent. |
 
-## Public address
+## Public address: https://travelbesty.store
 
-Not included: the tunnel routes are unchanged, so the store is LAN only. To publish it later, add a
-route to `cloudflared_routes` (`roles/cloudflared/defaults/main.yml`) pointing to
-`http://<net prefix>.101:30081`, then run the tunnel workflow with `apply`. See [tunnel.md](tunnel.md).
+The tunnel route `travelbesty.store → http://<net prefix>.101:30081` is in `cloudflared_routes`
+(`roles/cloudflared/defaults/main.yml`). It needs the UI deployed with `deploy_mode=kube`. The store
+engine and auth service stay private: the public reaches them only through the UI's nginx paths.
+The site is open to anyone (no Cloudflare Access): visitors can sign up.
+
+1. Deploy auth, the store engine and the UI (`kube`), and check
+   `http://<net prefix>.101:30081/api/store/health` answers `{"status":"UP"}`.
+2. **Once only:** in Cloudflare → `travelbesty.store` → **DNS → Records**, delete any existing `A`,
+   `AAAA` or `CNAME` record named `travelbesty.store` (`@`). Cloudflare allows no CNAME beside them,
+   so the run cannot create the tunnel record. Note their values first. Leave `MX` and `TXT` records.
+3. **homelab-cloudflare-tunnel → `apply`, `deploy_mode` `normal`, `vm_target` `auto`.** `normal` is
+   the live tunnel; `kube` is the separate test tunnel and does not serve this hostname. If the
+   connector already runs on another VM, choose that one (see [tunnel.md](tunnel.md)).
+4. Turn on **SSL/TLS → Edge Certificates → Always Use HTTPS**, so passwords are not sent over HTTP.
+
+The apply checks every route before changing anything, so if the UI or the security UI is down, the
+run stops. `www.travelbesty.store` has no route.
 
 ## After deploying, check
 

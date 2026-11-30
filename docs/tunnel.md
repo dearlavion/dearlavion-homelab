@@ -1,5 +1,8 @@
 # security.travelbesty.store on the internet (Cloudflare Tunnel)
 
+The same tunnel (`deploy_mode=normal`) also serves the public store, `https://travelbesty.store`:
+see [travel-besty.md](travel-besty.md#public-address-httpstravelbestystore) before the first apply.
+
 Workflow: **Actions → homelab-cloudflare-tunnel → Run workflow → `apply` / `status`**
 Playbook: `ansible/playbook/tunnel.yml`, role: `ansible/roles/cloudflared/`
 
