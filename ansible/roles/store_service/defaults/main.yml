@@ -8,7 +8,7 @@ store_service_vm_id: 101                   # k8s-w1
 store_service_vm_user: ubuntu
 
 # ---- What ----
-store_service_image: ghcr.io/dearlavion/dearlavion-spring-store-engine-v2:homelab
+store_service_image: ghcr.io/dearlavion/dearlavion-spring-store-engine-service:homelab
 store_service_container_name: store-service
 store_service_port: 4010
 store_service_memory: 768m

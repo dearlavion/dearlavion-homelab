@@ -2,7 +2,7 @@
 
 | Piece | Role | Image (`:homelab`) | In k3s | Docker (`normal`) |
 |---|---|---|---|---|
-| Store engine | `store_service` | `ghcr.io/dearlavion/dearlavion-spring-store-engine-v2` | `store-engine:4010`, cluster only | port 4010 |
+| Store engine | `store_service` | `ghcr.io/dearlavion/dearlavion-spring-store-engine-service` | `store-engine:4010`, cluster only | port 4010 |
 | Storefront | `travel_besty_ui` | `ghcr.io/dearlavion/dearlavion-travel-besty-ui` | NodePort `30081` | port 8081 |
 
 ```
