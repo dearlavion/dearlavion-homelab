@@ -8,6 +8,13 @@ name: homelab-services
 on:
   workflow_dispatch:
     inputs:
+      service:
+        description: "Service to deploy"
+        required: true
+        type: choice
+        default: auth-service
+        options:
+          - auth-service    # authentication service v3 -> k8s-w1 (docs/auth-service.md)
       deploy_mode:
         description: "kube = in the k3s cluster (default) | normal = Docker on a VM"
         required: true
@@ -16,13 +23,6 @@ on:
         options:
           - kube
           - normal
-      service:
-        description: "Service to deploy"
-        required: true
-        type: choice
-        default: auth-service
-        options:
-          - auth-service    # authentication service v3 -> k8s-w1 (docs/auth-service.md)
       vm_target:
         description: "kube: leave auto (scheduler picks the node). normal: VM for Docker (auto = k8s-w1)"
         required: true

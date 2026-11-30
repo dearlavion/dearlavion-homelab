@@ -8,6 +8,13 @@ name: homelab-frontend
 on:
   workflow_dispatch:
     inputs:
+      app:
+        description: "App to deploy"
+        required: true
+        type: choice
+        default: security-ui
+        options:
+          - security-ui    # security (superadmin) UI -> k8s-w1 (docs/security-ui.md)
       deploy_mode:
         description: "kube = in the k3s cluster (default) | normal = Docker on a VM"
         required: true
@@ -16,13 +23,6 @@ on:
         options:
           - kube
           - normal
-      app:
-        description: "App to deploy"
-        required: true
-        type: choice
-        default: security-ui
-        options:
-          - security-ui    # security (superadmin) UI -> k8s-w1 (docs/security-ui.md)
       vm_target:
         description: "kube: leave auto (scheduler picks the node). normal: VM for Docker (auto = k8s-w1)"
         required: true

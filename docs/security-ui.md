@@ -17,7 +17,7 @@ homelab-frontend ─► vm-runner: docker run toolbox ─► ansible playbook/fr
 
 | Option | Choices | Default |
 |---|---|---|
-| `deploy_mode` (first field) | `kube` (k3s, node picked by the scheduler), `normal` (Docker on that VM) | `kube` |
+| `deploy_mode` | `kube` (k3s, node picked by the scheduler), `normal` (Docker on that VM) | `kube` |
 | `vm_target` | `auto`, `k8s-w1`, `k8s-w2` | `auto` |
 
 The default is `kube`. **The live site still runs in Docker until you switch it: to update it, choose
