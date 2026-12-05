@@ -9,7 +9,8 @@ security_ui_vm_id: 101                         # k8s-w1
 security_ui_vm_user: ubuntu
 
 # ---- What ----
-security_ui_image: ghcr.io/dearlavion/dearlavion-security-ui:homelab
+# image_tag: a commit SHA from homelab-release; empty = :homelab (the latest build)
+security_ui_image: "ghcr.io/dearlavion/dearlavion-security-ui:{{ image_tag | default('homelab', true) }}"
 security_ui_container_name: security-ui
 # Earlier names of this container. They are removed first, because an old one still holds the port.
 security_ui_old_container_names: [auth-ui]

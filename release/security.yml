@@ -1,0 +1,8 @@
+# Security release: deployed top to bottom (backend first). See docs/release.md.
+# version: a full commit SHA (written by homelab-release mode=prepare)
+#          unset = not filled in yet     skip = leave this component alone, prepare keeps it
+steps:
+  - component: auth-service
+    version: unset
+  - component: security-ui
+    version: unset

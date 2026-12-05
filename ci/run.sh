@@ -21,6 +21,7 @@ CONTROLLER="${CONTROLLER:-}"    # kubernetes playbook
 WORKERS="${WORKERS:-}"          # kubernetes playbook
 CONFIRM="${CONFIRM:-}"          # kubernetes playbook (restart, delete, remove-docker)
 PREPARE_NODE="${PREPARE_NODE:-}"  # kubernetes playbook (install)
+IMAGE_TAG="${IMAGE_TAG:-}"        # services and frontend playbooks (set by ci/release.sh)
 # kubernetes restart/delete sends its target in K3S_TARGET (TARGET belongs to the infra playbook)
 if [ "$PLAYBOOK" = kubernetes ]; then TARGET="${K3S_TARGET:-}"; fi
 
@@ -45,6 +46,7 @@ EXTRA_VARS=$(jq -nc \
   --arg workers "$WORKERS" \
   --arg confirm "$CONFIRM" \
   --arg prepare_node "$PREPARE_NODE" \
+  --arg image_tag "$IMAGE_TAG" \
   --arg key "${VM_EXTRA_SSH_KEY:-}" \
   --argjson upgrade "${PVE_FULL_UPGRADE:-false}" \
   --argjson destroy "${ALLOW_DESTROY:-false}" \
@@ -61,6 +63,7 @@ EXTRA_VARS=$(jq -nc \
      workers: $workers,
      confirm: $confirm,
      prepare_node: $prepare_node,
+     image_tag: $image_tag,
      infra_tf_state_path: "/state/terraform.tfstate",
      infra_tf_token_file: "/state/pve-token.auto.tfvars",
      infra_full_upgrade: $upgrade,

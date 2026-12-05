@@ -7,6 +7,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | `homelab-deploy-infra.yml` | Proxmox host, template, VMs. Can force a toolbox rebuild. | `target` (toolbox, infra, infra-vms:<vm>, rebuild:<vm>, ...) |
 | `homelab-services.yml` | Backend services (k3s, or Docker on a VM); builds the image first by default | `service` (auth-service, store-service), `build`, `source_ref` |
 | `homelab-frontend.yml` | UIs (k3s, or Docker on a VM); builds the image first by default | `app` (security-ui, travel-besty-ui), `build`, `source_ref` |
+| `homelab-release.yml` | Planned releases of several apps to k3s, pinned to commits (see [release.md](release.md)) | `release` (security, travelbesty, all), `mode` (plan, prepare, deploy) |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
 | `homelab-cleanup.yml` | Deploys nothing: cleans up one VM (see `docs/cleanup.md`) | `target` (docker-images), `vm` (k8s-cp, k8s-w1, k8s-w2, devops, vm-runner) |

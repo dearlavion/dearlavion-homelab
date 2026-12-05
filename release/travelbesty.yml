@@ -1,0 +1,8 @@
+# Travel Besty release: deployed top to bottom (backend first). Needs auth-service already running.
+# version: a full commit SHA (written by homelab-release mode=prepare)
+#          unset = not filled in yet     skip = leave this component alone, prepare keeps it
+steps:
+  - component: store-service
+    version: unset
+  - component: travel-besty-ui
+    version: unset
