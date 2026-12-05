@@ -77,8 +77,6 @@ def select(config, package, ui, service):
             continue
         chosen |= {c for c, _ in load_steps(config, choice)
                    if playbook is None or config["components"][c]["playbook"] == playbook}
-    if not chosen:
-        raise ReleaseError("Nothing chosen: pick a package, a UI or a service. Nothing was changed.")
     return [step for step in load_steps(config, "all") if step[0] in chosen]
 
 
@@ -156,7 +154,10 @@ def resolve(config, args):
     if args.deploy_mode == "kube" and args.vm_target != "auto":
         raise ReleaseError("With deploy_mode kube the scheduler picks the node: vm_target must be auto.")
     owner, resolved, missing = config["owner"], {}, []
-    for component, version in select(config, args.package, args.ui, args.service):
+    steps = select(config, args.package, args.ui, args.service)
+    if not steps:
+        print("Nothing chosen: nothing will be deployed.")
+    for component, version in steps:
         if version == "skip":
             print(f"{component}: skip (release/ plan file)")
             continue

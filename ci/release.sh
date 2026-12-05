@@ -40,6 +40,10 @@ for step in ${steps[@]+"${steps[@]}"}; do
     echo "ERROR: $component failed. Later steps were NOT run." >&2
     echo "Deployed before it (still running the new version): ${done_list[*]:-none}" >&2
     echo "To roll back, put the earlier build number in release/ and run again (docs/deploy.md)." >&2
+    # for the "Failed deployments" table: the failed app, then the apps not started
+    failed="$component"
+    for later in "${steps[@]:${#done_list[@]}+1}"; do failed="$failed ${later%% *}"; done
+    echo "$failed" > "$HERE/../.deploy-result"
     exit 1
   fi
   done_list+=("$component")

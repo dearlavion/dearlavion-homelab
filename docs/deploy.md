@@ -4,6 +4,7 @@
 
 | Field | Choices | Default |
 |---|---|---|
+| Include versions (`include_versions`) | on, off | on |
 | Deploy as package (`package`) | `none`, `security`, `travelbesty`, `all` | `none` |
 | Deploy UI only (`ui`) | `none`, `security`, `travelbesty`, `all` | `none` |
 | Deploy service only (`service`) | `none`, `security`, `travelbesty`, `all` | `none` |
@@ -17,7 +18,9 @@
 | `travelbesty` | store-service, travel-besty-ui | travel-besty-ui | store-service |
 | `all` | all four | both UIs | both services |
 
-Choices in several fields add up (an app is deployed once). With all three on `none` nothing runs.
+Choices in several fields add up (an app is deployed once). With `package`, `ui` and `service` all on
+`none` nothing is deployed: with **Include versions** on, the run only shows
+[what is deployed](#what-is-deployed).
 The order is always auth-service → security-ui → store-service → travel-besty-ui.
 It deploys as soon as you run it: there is no preview step or confirmation.
 
@@ -45,6 +48,42 @@ Deployment may already point at the new image. There is no automatic rollback. S
 app by app, so a missing secret for a later app is found only at its step.
 
 Keep backend changes compatible with the UI that is still running.
+
+## What is deployed
+
+With **Include versions** on (the default), the last job of every run, whether the deploy passed or failed (not when the run is cancelled), adds
+the result and two tables to the run's **Summary** page. To only look, run the workflow with the
+defaults (**Include versions** on, the rest on `none`). It reads only, and if the tables cannot be made, the run's result does not change.
+
+**Deployed**: what is really running in k3s, taken from ready pods only. A version that was applied
+but did not become ready is not listed here; the version still serving is.
+
+| Column | Meaning |
+|---|---|
+| Build | The [build number](#build-numbers) of the running image; `no number` if it never got one |
+| Commit | The commit that is deployed (link), matched by image digest among recent commits when the image is not tagged with it |
+| Compared to `dev` | latest, or how many commits `dev` is ahead of what is deployed |
+| Ready | Ready pods of that version / wanted, and the node. ❌ when fewer pods are ready than wanted |
+| Deployed | When the deploy that created the pod applied it |
+
+**Failed deployments** (`None.` when there is nothing):
+
+| Reason | Where it comes from |
+|---|---|
+| build failed, giving build numbers failed, deploy step failed, not run | this run only |
+| `CrashLoopBackOff`, `ImagePullBackOff`, cannot be scheduled, not ready | pods that are not ready now, so it also shows on later runs |
+
+A service can be ready but fail the deploy's health check. Then its new version is in **Deployed** and
+also in **Failed deployments** of that run. Later runs do not check health, so it is not listed again.
+
+`unknown` or `?` means the commit or its details could not be looked up; the run log shows
+nothing secret. For private app repos this needs `SOURCE_REPO_TOKEN` ([ci-setup.md](ci-setup.md)).
+
+Both tables are a snapshot from the time of the run, not a live view. No history of failures is kept: open
+the earlier run for that. A manual change on the cluster shows up on
+the next run. Docker (`deploy_mode=normal`) containers are not listed.
+
+The apps listed come from `release/components.yml`.
 
 ## Build numbers
 

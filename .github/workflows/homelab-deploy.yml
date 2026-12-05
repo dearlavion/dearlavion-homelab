@@ -1,13 +1,20 @@
 # homelab-deploy.yml
 # Deploys the apps, as a package (backend + UI), UIs only or services only: takes the commit of
 # source_ref, builds any image that is missing, gives each new image a build number (1.1.0, 1.2.0,
-# ...), then deploys one app at a time in the order given in release/ (docs/deploy.md).
+# ...), then deploys one app at a time in the order given in release/. Last, whether it passed or
+# failed, shows what is deployed on the run's Summary page, unless "Include versions" is off
+# (docs/deploy.md).
 # Manual: Actions -> homelab-deploy -> Run workflow. App repos' "Homelab DEV" also start it.
+# With package, ui and service all on none it deploys nothing; it only shows the versions.
 name: homelab-deploy
 
 on:
   workflow_dispatch:
     inputs:
+      include_versions:
+        description: "Include versions"
+        type: boolean
+        default: true
       package:
         description: "Deploy as package"
         required: true
@@ -173,8 +180,8 @@ jobs:
           if [ "$RESOLVED" = "{}" ]; then echo "resolved={}" >> "$GITHUB_OUTPUT"; exit 0; fi
           python3 ci/buildnumber.py assign --resolved "$RESOLVED"
 
+  # no "needs": the versions report uses it even when an earlier job failed
   build-toolbox:
-    needs: resolve
     uses: ./.github/workflows/build-toolbox.yml
     permissions:
       contents: read
@@ -183,14 +190,18 @@ jobs:
   # 4. deploy on vm-runner, one app at a time
   deploy:
     needs: [number, build-toolbox]
-    # number only succeeds after a successful (or unneeded) build
-    if: "!cancelled() && needs.number.result == 'success' && needs.build-toolbox.result == 'success'"
+    # number only succeeds after a successful (or unneeded) build; {} = nothing to deploy
+    if: >-
+      !cancelled() && needs.number.result == 'success' && needs.build-toolbox.result == 'success'
+      && needs.number.outputs.resolved != '{}'
     runs-on: [self-hosted, proxmox-deploy]
     permissions:
       contents: read
       packages: read
     env:
       TOOLBOX_TAG: ${{ needs.build-toolbox.outputs.tag }}
+    outputs:
+      failed: ${{ steps.summary.outputs.failed }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -236,8 +247,10 @@ jobs:
             bash /work/ci/release.sh 2>&1 | tee "$RUNNER_TEMP/release.log"
 
       - name: Summary
+        id: summary
         if: always()
         run: |
+          if [ -f .deploy-result ]; then echo "failed=$(cat .deploy-result)" >> "$GITHUB_OUTPUT"; fi
           if [ -f "$RUNNER_TEMP/release.log" ]; then
             { echo '```'; sed -n '/^Deploying /,/step(s) to deploy/p' "$RUNNER_TEMP/release.log"
               grep -E '^(ERROR|Finished\.|Deployed before)' "$RUNNER_TEMP/release.log" || true
@@ -247,3 +260,67 @@ jobs:
       - name: Clean up old toolbox images
         if: always()
         run: docker image prune -af --filter "until=72h" || true
+
+  # ----------------------------
+  # 5. Always last, pass or fail: what is deployed in k3s now, and what failed (reads only)
+  # ----------------------------
+  versions:
+    needs: [resolve, build, number, build-toolbox, deploy]
+    if: "!cancelled() && inputs.include_versions && needs.build-toolbox.result == 'success'"
+    continue-on-error: true   # a report that cannot be made must not turn a good deploy red
+    runs-on: [self-hosted, proxmox-deploy]
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TOOLBOX_TAG: ${{ needs.build-toolbox.outputs.tag }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Pull toolbox image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE:$TOOLBOX_TAG"
+
+      - name: Result of this run
+        env:
+          DEPLOY: ${{ needs.deploy.result }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+        run: |
+          if [ "$FAILED" = true ]; then
+            result="❌ Deployment failed. The tables show what is running and what failed."
+          elif [ "$DEPLOY" = success ]; then
+            result="✅ Deployment succeeded."
+          else
+            result="Nothing was deployed."
+          fi
+          echo "### $result" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show what is deployed
+        env:
+          TF_VAR_net_prefix: ${{ vars.NET_PREFIX }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ vars.GHCR_USER }}
+          # what this run tried, for the "Failed deployments" table
+          RUN_PLANNED: ${{ needs.number.outputs.resolved || needs.resolve.outputs.resolved }}
+          RUN_RESOLVE: ${{ needs.resolve.result }}
+          RUN_BUILD: ${{ needs.build.result }}
+          RUN_NUMBER: ${{ needs.number.result }}
+          RUN_DEPLOY: ${{ needs.deploy.result }}
+          RUN_REPORT: ${{ needs.deploy.outputs.failed }}
+        shell: bash
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE":/work:ro \
+            -v "$HOME/.ssh":/ssh-ro:ro \
+            -e TF_VAR_net_prefix -e SOURCE_REPO_TOKEN -e GITHUB_TOKEN -e GITHUB_ACTOR \
+            -e GHCR_TOKEN -e GHCR_USER -e PYTHONDONTWRITEBYTECODE=1 \
+            -e RUN_PLANNED -e RUN_RESOLVE -e RUN_BUILD -e RUN_NUMBER -e RUN_DEPLOY -e RUN_REPORT \
+            "$IMAGE:$TOOLBOX_TAG" \
+            bash -c 'mkdir -p ~/.ssh && cp /ssh-ro/id_ed25519 ~/.ssh/ && chmod 600 ~/.ssh/id_ed25519 &&
+                     python3 /work/ci/versions.py --branch dev --out /tmp/versions.md >&2 && cat /tmp/versions.md' \
+            > "$RUNNER_TEMP/versions.md"
+          cat "$RUNNER_TEMP/versions.md" >> "$GITHUB_STEP_SUMMARY"

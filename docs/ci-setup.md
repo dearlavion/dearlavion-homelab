@@ -5,8 +5,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | File | Deploys | Dropdown |
 |---|---|---|
 | `homelab-deploy-infra.yml` | Proxmox host, template, VMs. Can force a toolbox rebuild. | `target` (toolbox, infra, infra-vms:<vm>, rebuild:<vm>, ...) |
-| `homelab-deploy.yml` | Backend services and UIs, as a package or separately; builds missing images (see [deploy.md](deploy.md)) | `package`, `ui`, `service`, `source_ref`, `deploy_mode`, `vm_target` |
-| `homelab-versions.yml` | Deploys nothing: shows what is deployed in k3s (see [versions.md](versions.md)) | none; also runs after deploys |
+| `homelab-deploy.yml` | Backend services and UIs, as a package or separately; builds missing images, then shows what is deployed (see [deploy.md](deploy.md)) | `package`, `ui`, `service`, `source_ref`, `deploy_mode`, `vm_target` |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
 | `homelab-cleanup.yml` | Deploys nothing: cleans up one VM (see `docs/cleanup.md`) | `target` (docker-images), `vm` (k8s-cp, k8s-w1, k8s-w2, devops, vm-runner) |

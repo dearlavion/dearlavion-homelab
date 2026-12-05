@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""What is deployed in the k3s cluster, as a Markdown table (homelab-versions, docs/versions.md).
+"""What is deployed in the k3s cluster, and what failed, as Markdown (last job of homelab-deploy).
 
+First table: what is running, taken from ready pods only. Second table: versions that failed, from
+pods that are not ready and from the jobs of this run (RUN_* variables, set by the workflow).
 Reads only. Runs in the toolbox on vm-runner. Apps come from release/components.yml.
+See docs/deploy.md.
 """
 import argparse
 import json
@@ -35,7 +38,7 @@ def cluster_objects():
 
 
 def github(path):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "homelab-versions"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "homelab-deploy"}
     token = os.environ.get("SOURCE_REPO_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -88,45 +91,176 @@ def build_and_commit(owner, repo, tag, digest, branch):
     return number, sha
 
 
-def row(config, name, info, items, branch):
+def pods_of(items, deployment):
+    return [i for i in items if i["kind"] == "Pod" and i["metadata"].get("labels", {}).get("app") == deployment
+            and not i["metadata"].get("deletionTimestamp")
+            and i.get("status", {}).get("phase") not in ("Failed", "Succeeded")]
+
+
+def is_ready(pod):
+    return any(c["type"] == "Ready" and c["status"] == "True" for c in pod.get("status", {}).get("conditions", []))
+
+
+def tag_of(config, info, pod):
+    image = f"ghcr.io/{config['owner']}/{info['repo']}"
+    wanted = pod["spec"]["containers"][0]["image"]
+    return wanted[len(image) + 1:] if wanted.startswith(image + ":") else wanted
+
+
+def label(version):
+    if r.SEMVER.fullmatch(version):
+        return f"**{version}**"
+    return f"`{version[:7]}`" if r.SHA.fullmatch(version) else f"`:{version}`"
+
+
+def find_deployment(items, info):
+    return next((i for i in items if i["kind"] == "Deployment"
+                 and i["metadata"]["name"] == info["deployment"]), None)
+
+
+def running_versions(config, info, items):
+    """{(tag, digest): [ready pods]}: only what really runs, never what was merely asked for."""
+    found = {}
+    for pod in pods_of(items, info["deployment"]):
+        if is_ready(pod):
+            statuses = pod["status"].get("containerStatuses") or [{}]
+            digest = statuses[0].get("imageID", "").partition("@")[2]
+            found.setdefault((tag_of(config, info, pod), digest), []).append(pod)
+    return found
+
+
+def deployed_rows(config, name, info, items, branch):
     owner, repo = config["owner"], info["repo"]
-    image = f"ghcr.io/{owner}/{repo}"
-    deployment = next((i for i in items if i["kind"] == "Deployment"
-                       and i["metadata"]["name"] == info["deployment"]), None)
+    deployment = find_deployment(items, info)
     if not deployment:
-        return f"| {name} | not deployed | | | | | |"
-    template = deployment["spec"]["template"]
-    wanted = template["spec"]["containers"][0]["image"]
-    tag = wanted[len(image) + 1:] if wanted.startswith(image + ":") else wanted
-    ready = f"{deployment['status'].get('readyReplicas', 0)}/{deployment['spec'].get('replicas', 0)}"
-    deployed = (template["metadata"].get("annotations") or {}).get("homelab/deployed-at", "")
-    deployed = deployed.replace("T", " ")[:16] + " UTC" if deployed else ""
+        return [f"| {name} | not deployed | | | | | |"]
+    wanted = deployment["spec"].get("replicas", 0)
+    versions = running_versions(config, info, items)
+    if not versions:
+        return [f"| {name} | ❌ nothing running | | | | 0/{wanted} | |"]
+    total = sum(len(pods) for pods in versions.values())
+    rows = []
+    for (tag, digest), pods in versions.items():
+        number, sha = build_and_commit(owner, repo, tag, digest or None, branch)
+        version = f"**{number}**" if number else (f"`:{tag}`" if tag == "homelab" else "no number")
+        if sha:
+            link = f"[`{sha[:7]}`](https://github.com/{owner}/{repo}/commit/{sha})"
+            commit = github(f"{owner}/{repo}/commits/{sha}")
+            committed = commit["commit"]["committer"]["date"][:10] if commit else "?"
+            status = compared_to_branch(owner, repo, sha, branch)
+        else:
+            link, committed, status = "unknown", "?", "?"
+        nodes = ", ".join(sorted({p["spec"].get("nodeName", "?") for p in pods}))
+        ready = f"{len(pods)}/{wanted} on {nodes}"
+        deployed = max((p["metadata"].get("annotations") or {}).get("homelab/deployed-at", "") for p in pods)
+        deployed = deployed.replace("T", " ")[:16] + " UTC" if deployed else ""
+        rows.append(f"| {name} | {version} | {link} | {committed} | {status} | "
+                    f"{'❌ ' if total < wanted else ''}{ready} | {deployed} |")
+    return rows
 
-    pods = [i for i in items if i["kind"] == "Pod" and i["metadata"].get("labels", {}).get("app") == info["deployment"]
-            and not i["metadata"].get("deletionTimestamp")]
-    nodes = ", ".join(sorted({p["spec"].get("nodeName", "?") for p in pods}))
-    digests = {s.get("imageID", "").partition("@")[2]
-               for p in pods for s in p.get("status", {}).get("containerStatuses", [])} - {""}
 
-    number, sha = build_and_commit(owner, repo, tag, digests.pop() if len(digests) == 1 else None, branch)
-    version = f"**{number}**" if number else (f"`:{tag}`" if tag == "homelab" else "no number")
-    if sha:
-        link = f"[`{sha[:7]}`](https://github.com/{owner}/{repo}/commit/{sha})"
-        commit = github(f"{owner}/{repo}/commits/{sha}")
-        committed = commit["commit"]["committer"]["date"][:10] if commit else "?"
-        status = compared_to_branch(owner, repo, sha, branch)
+def why_not_ready(pod):
+    status = pod.get("status", {})
+    for container in status.get("containerStatuses", []):
+        state = container.get("state", {})
+        if "waiting" in state:
+            code = container.get("lastState", {}).get("terminated", {}).get("exitCode")
+            return state["waiting"].get("reason", "waiting") + (f" (exit code {code})" if code is not None else "")
+        if "terminated" in state:
+            return f"{state['terminated'].get('reason', 'stopped')} (exit code {state['terminated'].get('exitCode')})"
+    for condition in status.get("conditions", []):
+        if condition["type"] == "PodScheduled" and condition["status"] == "False":
+            return f"cannot be scheduled: {condition.get('message', '')[:120]}"
+    return "running but not ready"
+
+
+def add(failures, component, version, reason):
+    reasons = failures.setdefault((component, version), [])
+    if reason not in reasons:
+        reasons.append(reason)
+
+
+def cluster_failures(config, items, failures):
+    for name, info in config["components"].items():
+        if find_deployment(items, info):
+            for pod in pods_of(items, info["deployment"]):
+                if not is_ready(pod):
+                    add(failures, name, tag_of(config, info, pod),
+                        f"pod on {pod['spec'].get('nodeName', 'no node')}: {why_not_ready(pod)}")
+
+
+def build_reason(config, component, version):
+    try:
+        if not r.image_exists(config["owner"], config["components"][component]["repo"], version):
+            return "build failed"
+    except (r.ReleaseError, urllib.error.URLError):
+        return "a build failed (see the build jobs)"
+    return "not deployed: another app's build failed"
+
+
+def run_failures(config, env, items, failures):
+    """Adds what this run tried and did not finish; returns a note when no version can be named."""
+    if env.get("RUN_RESOLVE") == "failure":
+        return "This run stopped before it chose any version (see its resolve job)."
+    planned = json.loads(env.get("RUN_PLANNED") or "{}")
+    planned = {c: v for c, v in planned.items() if c in config["components"]}
+    if env.get("RUN_BUILD") == "failure":
+        for component, version in planned.items():
+            add(failures, component, version, build_reason(config, component, version))
+    elif env.get("RUN_NUMBER") == "failure":
+        for component, version in planned.items():
+            add(failures, component, version, "not deployed: giving build numbers failed")
+    elif env.get("RUN_DEPLOY") == "failure":
+        # written by ci/release.sh: the app that failed, then the apps that were not started
+        report = (env.get("RUN_REPORT") or "").split()
+        if not report:
+            for component, version in planned.items():
+                add(failures, component, version, "the deploy job failed outside the app steps (see its log)")
+        for position, component in enumerate(report):
+            if component not in planned:
+                continue
+            version = planned[component]
+            if position:
+                add(failures, component, version, f"not run: {report[0]} failed first")
+                continue
+            info = config["components"][component]
+            runs = items is not None and any(tag == version for tag, _ in running_versions(config, info, items))
+            add(failures, component, version, "deploy step failed (see the deploy job log)"
+                + ("; the pod is ready, so check the app's health" if runs else ""))
+    return None
+
+
+def report(config, branch, env):
+    try:
+        namespace, items = cluster_objects()
+    except (r.ReleaseError, subprocess.TimeoutExpired) as error:
+        namespace, items = None, None
+        print(f"ERROR: {error}", file=sys.stderr)
+    if items is None:
+        lines = ["## Deployed", "", "The cluster could not be read, so what is running is unknown "
+                 "(see the log of this job)."]
     else:
-        link, committed, status = "unknown", "?", "?"
-    health = ready if ready.split("/")[0] == ready.split("/")[1] else f"❌ {ready}"
-    return f"| {name} | {version} | {link} | {committed} | {status} | {health} on {nodes or '-'} | {deployed} |"
+        lines = [f"## Deployed in `{namespace}`", "",
+                 f"| App | Build | Commit | Commit date | Compared to `{branch}` | Ready | Deployed |",
+                 "|---|---|---|---|---|---|---|"]
+        for name, info in config["components"].items():
+            lines += deployed_rows(config, name, info, items, branch)
 
-
-def report(config, branch):
-    namespace, items = cluster_objects()
-    lines = [f"## Deployed in `{namespace}`", "",
-             f"| App | Build | Commit | Commit date | Compared to `{branch}` | Ready | Deployed |",
-             "|---|---|---|---|---|---|---|"]
-    lines += [row(config, name, info, items, branch) for name, info in config["components"].items()]
+    failures = {}
+    note = run_failures(config, env, items, failures)
+    if items is not None:
+        cluster_failures(config, items, failures)
+    lines += ["", "## Failed deployments", ""]
+    if note:
+        lines += [note, ""]
+    if failures:
+        lines += ["| App | Version | Reason |", "|---|---|---|"]
+        order = list(config["components"])
+        for (component, version), reasons in sorted(failures.items(), key=lambda f: order.index(f[0][0])):
+            text = "; ".join(reasons).replace("|", "/").replace("\n", " ")
+            lines.append(f"| {component} | {label(version)} | {text} |")
+    elif not note:
+        lines.append("None.")
     return "\n".join(lines) + "\n"
 
 
@@ -136,7 +270,7 @@ def main(argv=None):
     parser.add_argument("--out", help="also write the table to this file")
     args = parser.parse_args(argv)
     try:
-        text = report(r.load_config(), args.branch)
+        text = report(r.load_config(), args.branch, os.environ)
     except r.ReleaseError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
