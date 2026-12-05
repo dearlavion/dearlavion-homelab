@@ -1,18 +1,12 @@
 # build-toolbox.yml
 # Reusable workflow, called by every homelab-* workflow (not run on its own).
 # Toolbox image (Ansible + Terraform), built on GitHub, pushed to GHCR.
-# Skipped when an image for the current toolbox/ contents already exists, unless force=true.
+# Skipped when an image for the current toolbox/ contents already exists.
 # Output "tag" = hash of toolbox/, which the caller's deploy job pulls.
 name: build-toolbox
 
 on:
   workflow_call:
-    inputs:
-      force:
-        description: "Rebuild even if the image already exists"
-        required: false
-        type: boolean
-        default: false
     outputs:
       tag:
         description: "Toolbox image tag"
@@ -57,7 +51,7 @@ jobs:
           fi
 
       - name: Build & Push Image
-        if: steps.exists.outputs.exists != 'true' || inputs.force
+        if: steps.exists.outputs.exists != 'true'
         uses: docker/build-push-action@v6
         with:
           context: toolbox

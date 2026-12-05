@@ -3,12 +3,12 @@
 # Proxmox host setup + Ubuntu template + Terraform API token + VMs (via Terraform).
 # Override any of these with -e or in inventory/group_vars/proxmox.yml.
 
-# ---- What to run (set by playbook/infra.yml from `target`) ----
-infra_run_host: true          # repos, upgrade, storage, sysctl, template, API token
-infra_run_vms: true           # terraform plan/apply for VMs 100-103
+# ---- What to run (set by playbook/infra.yml) ----
+infra_setup_host: false       # repos, storage, sysctl, template if missing, API token
+infra_template_action: none   # none | create (delete + rebuild) | delete
 
 # ---- Host ----
-infra_full_upgrade: true      # apt full-upgrade (CI passes false unless asked)
+infra_full_upgrade: false     # apt full-upgrade during host setup
 infra_swappiness: 10
 # Content types allowed on 'local'. Keep 'images': vm-runner (104) has its disk there.
 infra_local_content: iso,vztmpl,backup,snippets,images,import
@@ -31,12 +31,11 @@ infra_tf_token_name: tf
 infra_terraform_dir: "{{ playbook_dir }}/../../terraform"
 infra_tf_token_file: "{{ infra_terraform_dir }}/pve-token.auto.tfvars"
 infra_tf_state_path: ""       # "" = terraform/terraform.tfstate; CI uses /state/terraform.tfstate
-infra_allow_destroy: false    # allow plans that delete/replace VMs
+infra_allow_destroy: false    # allow deleting VMs that were not selected
 infra_extra_ssh_key: ""       # extra public key for the VMs (e.g. your Mac)
 infra_extra_ssh_keys: "{{ [infra_extra_ssh_key] if (infra_extra_ssh_key | length > 0) else [] }}"
 
-# ---- Which VM(s) to deploy (infra-vms) ----
-infra_vm: all                 # all | one name from infra_vm_all
-infra_rebuild: false          # true = delete + recreate the selected VM(s)
+# ---- Which VM(s) to delete and recreate ----
+infra_vm: none                # none | all | one name from infra_vm_all
 # Keep in sync with locals.vms in terraform/main.tf
 infra_vm_all: [k8s-cp, k8s-w1, k8s-w2, devops]

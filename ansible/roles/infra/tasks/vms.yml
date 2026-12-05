@@ -26,12 +26,6 @@
   become: false
   changed_when: false
 
-- name: Validate the selected VM
-  ansible.builtin.assert:
-    that: infra_vm == 'all' or infra_vm in infra_vm_all
-    fail_msg: "Unknown VM '{{ infra_vm }}'. Use 'all' or one of {{ infra_vm_all }}."
-    quiet: true
-
 - name: Work out which VMs are selected
   ansible.builtin.set_fact:
     infra_vm_selected: "{{ infra_vm_all if infra_vm == 'all' else [infra_vm] }}"
@@ -39,9 +33,27 @@
       {{ (infra_vm_all if infra_vm == 'all' else [infra_vm])
          | map('regex_replace', '^(.*)$', 'proxmox_virtual_environment_vm.vm["\1"]') | list }}
 
+- name: Read the current Terraform state
+  ansible.builtin.command:
+    argv: [terraform, show, -json]
+    chdir: "{{ infra_terraform_dir }}"
+  delegate_to: localhost
+  become: false
+  register: infra_tf_state
+  changed_when: false
+
+# only VMs that exist can be replaced; the others are simply created
+- name: Work out which selected VMs get replaced
+  ansible.builtin.set_fact:
+    infra_vm_replace: >-
+      {{ infra_vm_addrs | intersect(((infra_tf_state.stdout | from_json).get('values') or {})
+         .get('root_module', {}).get('resources', []) | map(attribute='address') | list) }}
+
 - name: Show what this run will do
   ansible.builtin.debug:
-    msg: "VMs: {{ infra_vm_selected | join(', ') }} | rebuild: {{ infra_rebuild | bool }}"
+    msg: >-
+      VMs: {{ infra_vm_selected | join(', ') }} | deleted and recreated:
+      {{ infra_vm_replace | join(', ') | default('none (all are new)', true) }}
 
 - name: terraform plan
   ansible.builtin.command:
@@ -51,7 +63,7 @@
           '-var=extra_ssh_keys=' ~ (infra_extra_ssh_keys | to_json)]
          + ((infra_vm_addrs | map('regex_replace', '^(.*)$', '-target=\1') | list)
             + ['-target=local_file.ansible_inventory'] if infra_vm != 'all' else [])
-         + (infra_vm_addrs | map('regex_replace', '^(.*)$', '-replace=\1') | list if infra_rebuild | bool else []) }}
+         + (infra_vm_replace | map('regex_replace', '^(.*)$', '-replace=\1') | list) }}
     chdir: "{{ infra_terraform_dir }}"
   delegate_to: localhost
   become: false
@@ -79,16 +91,12 @@
          | selectattr('change.actions', 'contains', 'delete')
          | map(attribute='address') | list }}
 
-- name: Safety check — block VM deletion unless allowed
+- name: Safety check — only the selected VMs may be deleted
   ansible.builtin.assert:
-    # rebuild=true allows deleting only the VMs you selected
-    that: >-
-      (infra_vm_deletes | difference(infra_vm_addrs if infra_rebuild | bool else [])) | length == 0
-      or infra_allow_destroy | bool
+    that: infra_vm_deletes | difference(infra_vm_addrs) | length == 0 or infra_allow_destroy | bool
     fail_msg: >-
-      Plan would DELETE or REPLACE: {{ infra_vm_deletes | join(', ') }}.
-      Not applying. Re-run with infra_allow_destroy=true
-      (CI: allow_destroy input or [allow-destroy] in the commit message).
+      Plan would also DELETE or REPLACE VMs that were not selected:
+      {{ infra_vm_deletes | difference(infra_vm_addrs) | join(', ') }}. Not applying.
     quiet: true
 
 - name: terraform apply

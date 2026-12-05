@@ -4,7 +4,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 
 | File | Deploys | Dropdown |
 |---|---|---|
-| `homelab-deploy-infra.yml` | Proxmox host, template, VMs. Can force a toolbox rebuild. | `target` (toolbox, infra, infra-vms:<vm>, rebuild:<vm>, ...) |
+| `homelab-deploy-infra.yml` | Proxmox host, template, VMs. | `setup_host`, `create_vms`, `template_action`, `build_key` |
 | `homelab-deploy-apps.yml` | Backend services and UIs, as a package or separately; builds missing images, then shows what is deployed (see [deploy.md](deploy.md)) | `package`, `ui`, `service`, `source_ref`, `deploy_mode`, `vm_target` |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
@@ -13,8 +13,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 **Toolbox image** (Ansible + Terraform): built by the reusable workflow
 `build-toolbox.yml`, which every workflow above except `homelab-cleanup` calls (you don't run it yourself).
 It is tagged by a hash of `toolbox/` and built **only if that tag is not in GHCR
-yet** (first run, or after `toolbox/` changed). In `homelab-deploy-infra`, target
-`toolbox` forces a rebuild and deploys nothing.
+yet** (first run, after `toolbox/` changed, or if the image was deleted).
 
 ## Building service images
 
@@ -75,7 +74,7 @@ Actions → pick a workflow → Run workflow
 
 For homelab-deploy-infra, <name> is infra:
    roles/infra: host.yml → template.yml → api_token.yml → vms.yml
-   (host/template run for infra and infra-host; vms.yml = terraform plan → safety check → apply)
+   (Setup Host: host.yml, template, token; Create VMs: check_host.yml → terraform plan → safety check → apply)
 ```
 
 Persistent data on vm-runner: `/var/lib/homelab-state/`
@@ -219,15 +218,30 @@ file is also on the default branch (`main`), so merge new workflows there first.
 
 | Option | Default | Effect |
 |---|---|---|
-| `target` | `infra` | `infra` = host + VMs, `infra-host` = host/template/token, `infra-vms` = VMs only |
-| `allow_destroy` | off | Allow Terraform to delete or replace VMs |
-| `full_upgrade` | off | Run `apt full-upgrade` on the Proxmox host |
+| Setup Host | off | Proxmox repos, storage and swap settings, the template **if it is missing**, and the Terraform API token |
+| Create VMs | `None` | `All (4 VMs)` or one of `VM1 (k8s-cp)`, `VM2 (k8s-w1)`, `VM3 (k8s-w2)`, `VM4 (devops)`: **deletes and recreates** the selection (a missing VM is just created) |
+| Template Action | `None` | `Create`: delete the template if there is one and build it again. `Delete`: remove it |
+| Build Key | | must equal the secret `DEARLAVION_BUILD_KEY`, or nothing runs |
 
-### Safety: VM deletion is blocked by default
+One run does them in this order: host setup, template, VMs. `Delete` cannot be combined with the
+others.
 
-If a change would **delete or replace** a VM (e.g. you shrank a disk or
-changed something that forces re-creation), the job stops before applying.
-To allow it: run the workflow with `allow_destroy` turned on.
+**Create VMs** first checks that host setup is complete (repos, storage content types, swap setting,
+cloud-init snippet, template, API token) and stops with the list of what is missing. Turn on
+**Setup Host** to fix it, in the same run if you like.
+
+### Build key
+
+Add the repository secret **`DEARLAVION_BUILD_KEY`** (repo → Settings → Secrets and variables →
+Actions). Use a long random value used nowhere else. GitHub has no password field for workflow
+inputs: the value is masked in the log, but it is stored with the run. It guards against accidental
+runs, not against someone who can already push to this repo. **Re-run jobs** on an earlier run
+reuses its key and choices, so it rebuilds again.
+
+### Deleting VMs
+
+A VM you select is deleted with its disk: `k8s-cp` holds the cluster's data. A run that would also
+delete a VM you did not select stops before applying.
 
 ### Already ran Terraform from your Mac?
 

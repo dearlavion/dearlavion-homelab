@@ -1,19 +1,33 @@
 ---
 # Role: infra — entry point
-- name: Proxmox host setup (repos, upgrade, storage, sysctl)
-  ansible.builtin.include_tasks: host.yml
-  when: infra_run_host | bool
+- name: Validate the selected VM
+  ansible.builtin.assert:
+    that: infra_vm in ['none', 'all'] or infra_vm in infra_vm_all
+    fail_msg: "Unknown VM '{{ infra_vm }}'. Use none, all or one of {{ infra_vm_all }}. Nothing was changed."
+    quiet: true
 
+- name: Proxmox host setup (repos, storage, sysctl)
+  ansible.builtin.include_tasks: host.yml
+  when: infra_setup_host | bool
+
+# Setup Host creates the template only if it is missing; template_action=create always rebuilds it.
 - name: Ubuntu cloud-init template
   ansible.builtin.include_tasks: template.yml
-  when: infra_run_host | bool
+  when: infra_setup_host | bool or infra_template_action == 'create'
 
-# Runs for host AND vms targets, so infra-vms works on its own.
-# Idempotent: reuses the token if the saved file exists.
 - name: Terraform API user + token
   ansible.builtin.include_tasks: api_token.yml
-  when: infra_run_host | bool or infra_run_vms | bool
+  when: infra_setup_host | bool
+
+- name: Delete the template
+  ansible.builtin.include_tasks: template_delete.yml
+  when: infra_template_action == 'delete'
 
 - name: VMs (Terraform)
-  ansible.builtin.include_tasks: vms.yml
-  when: infra_run_vms | bool
+  when: infra_vm != 'none'
+  block:
+    - name: Host setup must be complete
+      ansible.builtin.include_tasks: check_host.yml
+
+    - name: Delete and recreate the selected VMs
+      ansible.builtin.include_tasks: vms.yml

@@ -1,24 +1,32 @@
 # Run from the repo root. Rename to Makefile:  mv Makefile.example Makefile
-.PHONY: help infra host vms plan ping destroy
+.PHONY: help infra host vms vm template plan ping destroy
 
 PLAY = cd ansible && ansible-playbook playbook/infra.yml
 
 help:
-	@echo "make infra    - host setup + template + token + VMs   (target=infra)"
-	@echo "make host     - host setup + template + token         (target=infra-host)"
-	@echo "make vms      - VMs via Terraform, with safety check  (target=infra-vms)"
+	@echo "make infra    - host setup, then DELETE + recreate all VMs"
+	@echo "make host     - host setup + template (if missing) + token"
+	@echo "make vms      - DELETE + recreate all VMs"
+	@echo "make vm VM=k8s-w1 - DELETE + recreate one VM"
+	@echo "make template - DELETE + rebuild the template"
 	@echo "make plan     - Terraform plan only (no changes)"
 	@echo "make ping     - check all VMs answer"
 	@echo "make destroy  - delete VMs 100-103 (template stays)"
 
 infra:
-	$(PLAY) -e target=infra
+	$(PLAY) -e setup_host=true -e create_vms=all
 
 host:
-	$(PLAY) -e target=infra-host
+	$(PLAY) -e setup_host=true
 
 vms:
-	$(PLAY) -e target=infra-vms
+	$(PLAY) -e create_vms=all
+
+vm:
+	$(PLAY) -e create_vms=$(or $(VM),$(error set VM=<name>))
+
+template:
+	$(PLAY) -e template_action=create
 
 plan:
 	cd terraform && terraform init && terraform plan

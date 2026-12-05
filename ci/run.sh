@@ -11,7 +11,10 @@ case "$PLAYBOOK" in infra|services|frontend|kubernetes|tunnel) ;; *) echo "Unkno
 if [ "$PLAYBOOK" = infra ]; then
   : "${PVE_HOST:?set repo variable PVE_HOST}"   # read by inventory/group_vars/proxmox.yml
 fi
-TARGET="${TARGET:-infra}"       # infra playbook
+SETUP_HOST="${SETUP_HOST:-false}"            # infra playbook
+CREATE_VMS="${CREATE_VMS:-none}"             # infra playbook
+TEMPLATE_ACTION="${TEMPLATE_ACTION:-none}"   # infra playbook
+TARGET=""
 SERVICE="${SERVICE:-}"          # services playbook
 APP="${APP:-}"                  # frontend playbook
 VM_TARGET="${VM_TARGET:-}"      # services, frontend and tunnel playbooks
@@ -22,7 +25,7 @@ WORKERS="${WORKERS:-}"          # kubernetes playbook
 CONFIRM="${CONFIRM:-}"          # kubernetes playbook (restart, delete, remove-docker)
 PREPARE_NODE="${PREPARE_NODE:-}"  # kubernetes playbook (install)
 IMAGE_TAG="${IMAGE_TAG:-}"        # services and frontend playbooks (set by ci/release.sh)
-# kubernetes restart/delete sends its target in K3S_TARGET (TARGET belongs to the infra playbook)
+# kubernetes restart/delete sends its target in K3S_TARGET
 if [ "$PLAYBOOK" = kubernetes ]; then TARGET="${K3S_TARGET:-}"; fi
 
 # Docker runs as real root: hand files back to the runner user on exit,
@@ -48,10 +51,9 @@ EXTRA_VARS=$(jq -nc \
   --arg prepare_node "$PREPARE_NODE" \
   --arg image_tag "$IMAGE_TAG" \
   --arg key "${VM_EXTRA_SSH_KEY:-}" \
-  --argjson upgrade "${PVE_FULL_UPGRADE:-false}" \
-  --argjson destroy "${ALLOW_DESTROY:-false}" \
-  --arg vm "${VM_NAME:-all}" \
-  --argjson rebuild "${VM_REBUILD:-false}" \
+  --argjson setup_host "$SETUP_HOST" \
+  --arg create_vms "$CREATE_VMS" \
+  --arg template_action "$TEMPLATE_ACTION" \
   '{
      target: $target,
      service: $service,
@@ -66,10 +68,9 @@ EXTRA_VARS=$(jq -nc \
      image_tag: $image_tag,
      infra_tf_state_path: "/state/terraform.tfstate",
      infra_tf_token_file: "/state/pve-token.auto.tfvars",
-     infra_full_upgrade: $upgrade,
-     infra_allow_destroy: $destroy,
-     infra_vm: $vm,
-     infra_rebuild: $rebuild,
+     setup_host: $setup_host,
+     create_vms: $create_vms,
+     template_action: $template_action,
      infra_extra_ssh_key: $key
    }')
 

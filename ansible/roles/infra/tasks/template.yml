@@ -23,17 +23,33 @@
 # ----------------------------
 # Template VM
 # ----------------------------
-- name: Check whether the template already exists
-  ansible.builtin.stat:
-    path: "/etc/pve/qemu-server/{{ infra_template_id }}.conf"
-  register: infra_template_conf
+- name: Look at the template
+  ansible.builtin.include_tasks: template_state.yml
 
+- name: An unfinished template must be rebuilt on purpose
+  ansible.builtin.assert:
+    that: infra_template_ready | bool or infra_template_action == 'create'
+    fail_msg: >-
+      ERROR: VM {{ infra_template_id }} exists but is not a finished template. Run again with
+      Template Action = Create (-e template_action=create).
+    quiet: true
+  when: infra_template_exists | bool
+
+- name: Decide whether to build the template
+  ansible.builtin.set_fact:
+    infra_template_build: "{{ infra_template_action == 'create' or not infra_template_exists | bool }}"
+
+# download before deleting, so a failed download keeps the old template
 - name: Download Ubuntu 24.04 cloud image
   ansible.builtin.get_url:
     url: "{{ infra_cloud_image_url }}"
     dest: "{{ infra_cloud_image_path }}"
     mode: "0644"
-  when: not infra_template_conf.stat.exists
+  when: infra_template_build | bool
+
+- name: Delete the old template (rebuild)
+  ansible.builtin.command: qm destroy {{ infra_template_id }} --purge
+  when: infra_template_build | bool and infra_template_exists | bool
 
 - name: Build template VM {{ infra_template_id }}
   ansible.builtin.shell: |
@@ -49,7 +65,7 @@
     qm template {{ infra_template_id }}
   args:
     executable: /bin/bash
-  when: not infra_template_conf.stat.exists
+  when: infra_template_build | bool
 
 - name: Delete the cloud image (template has its own copy)
   ansible.builtin.file:

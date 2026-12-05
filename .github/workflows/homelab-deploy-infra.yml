@@ -1,44 +1,47 @@
 # homelab-deploy-infra.yml
 # Proxmox host setup + VMs (ansible/roles/infra + terraform/)
-# Manual only: Actions -> homelab-deploy-infra -> Run workflow (pick target).
+# Manual only: Actions -> homelab-deploy-infra -> Run workflow. Every run needs the build key.
+#   Setup Host       host setup, template if missing, Terraform API token
+#   Create VMs       DELETES and recreates the selected VMs (stops if host setup is incomplete)
+#   Template Action  Create = delete + rebuild the template, Delete = remove it
 # The TOOLBOX image (Ansible + Terraform) used by every homelab-* workflow is built by
 # build-toolbox.yml, only when its tag is missing from GHCR (first run, or after
-# toolbox/ changed). Target "toolbox" here forces a rebuild and deploys nothing.
+# toolbox/ changed).
 # Backend services and UIs are deployed by homelab-deploy-apps.yml.
 name: homelab-deploy-infra
 
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: "What to deploy"
+      setup_host:
+        description: "Setup Host"
+        type: boolean
+        default: false
+      create_vms:
+        description: "Create VMs (DELETES and recreates the selection)"
         required: true
         type: choice
-        default: infra
+        default: "None"
         options:
-          - toolbox             # (re)build the toolbox image only, deploys nothing
-          - infra               # Proxmox host + all VMs
-          - infra-host          # host setup, template 9000, API token
-          - infra-vms           # all VMs (create missing, keep existing)
-          - infra-vms:k8s-cp    # only this VM (create/update)
-          - infra-vms:k8s-w1
-          - infra-vms:k8s-w2
-          - infra-vms:devops
-          - rebuild:k8s-cp      # DELETE + recreate only this VM
-          - rebuild:k8s-w1
-          - rebuild:k8s-w2
-          - rebuild:devops
-          - rebuild:all         # DELETE + recreate ALL VMs
-      allow_destroy:
-        description: "Allow Terraform to delete/replace VMs | default(false)"
-        required: false
-        type: boolean
-        default: false
-      full_upgrade:
-        description: "Run apt full-upgrade on the Proxmox host | default(false)"
-        required: false
-        type: boolean
-        default: false
+          - "None"
+          - "All (4 VMs)"
+          - "VM1 (k8s-cp)"
+          - "VM2 (k8s-w1)"
+          - "VM3 (k8s-w2)"
+          - "VM4 (devops)"
+      template_action:
+        description: "Template Action"
+        required: true
+        type: choice
+        default: "None"
+        options:
+          - "None"
+          - "Create"
+          - "Delete"
+      build_key:
+        description: "Build Key"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -55,23 +58,42 @@ env:
 
 jobs:
   # ----------------------------
+  # 0. Nothing runs without the build key (secret DEARLAVION_BUILD_KEY)
+  # ----------------------------
+  authorize:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the build key
+        env:
+          EXPECTED: ${{ secrets.DEARLAVION_BUILD_KEY }}
+        run: |
+          # read from the event file, so the typed key is not printed with the step's settings
+          typed="$(jq -r '.inputs.build_key // ""' "$GITHUB_EVENT_PATH")"
+          if [ -n "$typed" ]; then echo "::add-mask::$typed"; fi
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Secret DEARLAVION_BUILD_KEY is not set. Nothing was changed."; exit 1
+          fi
+          if [ "$typed" != "$EXPECTED" ]; then
+            echo "::error::Wrong build key. Nothing was changed."; exit 1
+          fi
+
+  # ----------------------------
   # 1. Toolbox image: shared job in build-toolbox.yml (builds only if missing)
   # ----------------------------
   build-toolbox:
+    needs: authorize
     uses: ./.github/workflows/build-toolbox.yml
     permissions:
       contents: read
       packages: write
-    with:
-      force: ${{ inputs.target == 'toolbox' }}
 
   # ----------------------------
   # 2. Self-hosted runner on vm-runner (VM 104, inside your LAN):
   #    pull the toolbox and run Ansible + Terraform in it
   # ----------------------------
   deploy:
-    needs: build-toolbox
-    if: inputs.target != 'toolbox'
+    needs: [authorize, build-toolbox]
     runs-on: [self-hosted, proxmox-deploy]
     permissions:
       contents: read
@@ -91,23 +113,24 @@ jobs:
 
       - name: Run playbook/infra.yml
         env:
-          CHOICE: ${{ inputs.target }}
-          ALLOW_DESTROY: ${{ inputs.allow_destroy == true }}
-          PVE_FULL_UPGRADE: ${{ inputs.full_upgrade == true }}
+          SETUP_HOST: ${{ inputs.setup_host == true }}
+          VMS_CHOICE: ${{ inputs.create_vms }}
+          TEMPLATE_CHOICE: ${{ inputs.template_action }}
         run: |
-          # Split the dropdown choice: "rebuild:k8s-w1" -> infra-vms + k8s-w1 + rebuild
-          case "$CHOICE" in
-            rebuild:*)   TARGET=infra-vms; VM_NAME="${CHOICE#*:}"; VM_REBUILD=true ;;
-            infra-vms:*) TARGET=infra-vms; VM_NAME="${CHOICE#*:}"; VM_REBUILD=false ;;
-            *)           TARGET="$CHOICE"; VM_NAME=all; VM_REBUILD=false ;;
+          case "$VMS_CHOICE" in
+            None)  CREATE_VMS=none ;;
+            All*)  CREATE_VMS=all ;;
+            *\(*\)) CREATE_VMS="${VMS_CHOICE#*\(}"; CREATE_VMS="${CREATE_VMS%\)}" ;;   # "VM2 (k8s-w1)" -> k8s-w1
+            *)     echo "Unknown choice '$VMS_CHOICE'" >&2; exit 1 ;;
           esac
-          echo "target=$TARGET vm=$VM_NAME rebuild=$VM_REBUILD"
+          TEMPLATE_ACTION="$(echo "$TEMPLATE_CHOICE" | tr '[:upper:]' '[:lower:]')"
+          echo "setup_host=$SETUP_HOST create_vms=$CREATE_VMS template_action=$TEMPLATE_ACTION"
           docker run --rm --network host \
             -v "$GITHUB_WORKSPACE":/work \
             -v "$STATE_DIR":/state \
             -v "$HOME/.ssh":/ssh-ro:ro \
             -e PLAYBOOK=infra \
-            -e TARGET="$TARGET" \
+            -e SETUP_HOST="$SETUP_HOST" -e CREATE_VMS="$CREATE_VMS" -e TEMPLATE_ACTION="$TEMPLATE_ACTION" \
             -e PVE_HOST='${{ vars.PVE_HOST }}' \
             -e TF_VAR_pve_endpoint='${{ vars.PVE_ENDPOINT }}' \
             -e TF_VAR_pve_node='${{ vars.PVE_NODE || 'pve' }}' \
@@ -115,9 +138,6 @@ jobs:
             -e TF_VAR_gateway='${{ vars.GATEWAY }}' \
             -e VM_EXTRA_SSH_KEY='${{ vars.VM_EXTRA_SSH_KEY }}' \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-            -e VM_NAME="$VM_NAME" -e VM_REBUILD="$VM_REBUILD" \
-            -e ALLOW_DESTROY="$ALLOW_DESTROY" \
-            -e PVE_FULL_UPGRADE="$PVE_FULL_UPGRADE" \
             "$IMAGE:$TOOLBOX_TAG" \
             bash /work/ci/run.sh
 

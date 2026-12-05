@@ -1,9 +1,14 @@
 ---
 # infra.yml — Proxmox host, template, API token and VMs. Run from ansible/:
 #
-#   ansible-playbook playbook/infra.yml -e "target=infra"        # host + VMs   (default)
-#   ansible-playbook playbook/infra.yml -e "target=infra-host"   # host + template + token
-#   ansible-playbook playbook/infra.yml -e "target=infra-vms"    # VMs only (Terraform)
+#   ansible-playbook playbook/infra.yml -e setup_host=true        # host setup, template if missing, token
+#   ansible-playbook playbook/infra.yml -e create_vms=k8s-w1      # DELETE + recreate one VM
+#   ansible-playbook playbook/infra.yml -e create_vms=all         # DELETE + recreate all four VMs
+#   ansible-playbook playbook/infra.yml -e template_action=create # DELETE + rebuild the template
+#   ansible-playbook playbook/infra.yml -e template_action=delete # delete the template
+#
+# create_vms stops with an error if any host setup step is missing (unless setup_host=true is
+# given too). Order in one run: host setup, template, VMs.
 #
 # Services:  playbook/services.yml   |   UIs:  playbook/frontend.yml
 
@@ -12,38 +17,44 @@
   gather_facts: true
 
   vars:
-    _target: "{{ target | default('infra') }}"
-    run_infra_host: "{{ _target in ['all', 'infra', 'infra-host'] }}"
-    run_infra_vms: "{{ _target in ['all', 'infra', 'infra-vms'] }}"
+    _setup_host: "{{ setup_host | default(false) | bool }}"
+    _create_vms: "{{ create_vms | default('none', true) | lower }}"
+    _template_action: "{{ template_action | default('none', true) | lower }}"
 
   tasks:
-    - name: Check the target
+    - name: Check the choices
       ansible.builtin.assert:
-        that: _target in ['all', 'infra', 'infra-host', 'infra-vms']
-        fail_msg: "Unknown target '{{ _target }}'. Use infra, infra-host or infra-vms."
+        that:
+          - _template_action in ['none', 'create', 'delete']
+          - _setup_host | bool or _create_vms != 'none' or _template_action != 'none'
+          - _template_action != 'delete' or (not (_setup_host | bool) and _create_vms == 'none')
+        fail_msg: >-
+          Choose Setup Host, Create VMs or Template Action (template_action: none, create, delete).
+          Delete cannot be combined with the others. Nothing was changed.
         quiet: true
 
     - name: Infra (Proxmox host + VMs)
       ansible.builtin.include_role:
         name: infra
       vars:
-        infra_run_host: "{{ run_infra_host }}"
-        infra_run_vms: "{{ run_infra_vms }}"
+        infra_setup_host: "{{ _setup_host }}"
+        infra_template_action: "{{ _template_action }}"
+        infra_vm: "{{ _create_vms }}"
 
-- name: Wait for VMs to accept SSH
+- name: Wait for the new VMs to accept SSH
   hosts: vms
   gather_facts: false
 
   vars:
-    _target: "{{ target | default('infra') }}"
+    _create_vms: "{{ create_vms | default('none', true) | lower }}"
 
   tasks:
     - name: Wait for SSH on each VM (first boot runs cloud-init)
       ansible.builtin.wait_for_connection:
         timeout: 300
-      when: _target in ['all', 'infra', 'infra-vms']
+      when: _create_vms in ['all', inventory_hostname]
 
     - name: Final sanity check
       ansible.builtin.debug:
         msg: "{{ inventory_hostname }} ({{ ansible_host }}) is reachable"
-      when: _target in ['all', 'infra', 'infra-vms']
+      when: _create_vms in ['all', inventory_hostname]
