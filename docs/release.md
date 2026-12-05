@@ -12,7 +12,7 @@ first. It uses the same Ansible deploys as `homelab-services` and `homelab-front
 ## Make a release
 
 1. **Actions → homelab-release**: pick the `release`, `mode` = **`prepare`**, and `source_branch`
-   (the app repos' branch to release, default `main`). It takes the latest commit of each repo,
+   (the app repos' branch to release, default `dev`). It takes the latest commit of each repo,
    builds images that are missing, and opens a pull request that changes the plan files.
 2. Review the pull request. To hold an app back, revert its line. Merge.
 3. Run again with `mode` = **`plan`**. Read the preview; nothing changes.
@@ -26,8 +26,9 @@ Release: all
   4. travel-besty-ui  now not deployed -> c04e9aa  NEW
 ```
 
-**Check `source_branch` before the first release.** `:homelab` holds whatever branch was built last.
-If that was `dev` and you prepare from `main`, the release can put older code live.
+**Check `source_branch` before the first release.** `:homelab` holds whatever branch was built last
+(`homelab-services` and `homelab-frontend` build `main` by default). Preparing from a branch that is
+behind it puts older code live.
 
 ## Versions in a plan file
 

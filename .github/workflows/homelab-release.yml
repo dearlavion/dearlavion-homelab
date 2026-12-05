@@ -33,7 +33,7 @@ on:
         description: "prepare only: branch of the app repos to take the latest commit from"
         required: true
         type: string
-        default: main
+        default: dev
       build_missing:
         description: "prepare only: build images that do not exist yet (does not deploy or move :homelab)"
         required: true
