@@ -10,7 +10,7 @@ travel_besty_ui_vm_id: 101                     # k8s-w1
 travel_besty_ui_vm_user: ubuntu
 
 # ---- What ----
-# image_tag: a build number or commit SHA from homelab-deploy; empty = :homelab (the latest build)
+# image_tag: a build number or commit SHA from homelab-deploy-apps; empty = :homelab (the latest build)
 travel_besty_ui_image: "ghcr.io/dearlavion/dearlavion-travel-besty-ui:{{ image_tag | default('homelab', true) }}"
 travel_besty_ui_container_name: travel-besty-ui
 travel_besty_ui_port: 8081                     # published on the VM (8080 is the security UI)

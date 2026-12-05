@@ -6,7 +6,7 @@ goes up by one for every new image of an app; the major comes from first_version
 release/components.yml. An image that already has a version keeps it.
 
   assign --component auth-service --tag <commit sha | homelab>
-  assign --resolved '{"auth-service": "<commit sha>", ...}'      (used by homelab-deploy)
+  assign --resolved '{"auth-service": "<commit sha>", ...}'      (used by homelab-deploy-apps)
 
 Run only from homelab-* workflows that share a concurrency group, so two runs cannot pick the same
 number. Needs GITHUB_TOKEN with packages: write.

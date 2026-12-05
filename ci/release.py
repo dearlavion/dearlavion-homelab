@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy steps for homelab-deploy (files in release/, see docs/deploy.md).
+"""Deploy steps for homelab-deploy-apps (files in release/, see docs/deploy.md).
 
   resolve  the commit to deploy for each chosen component, and which of those have no image yet
   plan     show what runs now -> what will be deployed, and list the steps

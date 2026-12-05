@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# homelab-deploy, deploy step. Runs INSIDE the toolbox container on vm-runner
+# homelab-deploy-apps, deploy step. Runs INSIDE the toolbox container on vm-runner
 # (same mounts as ci/run.sh). Needs RESOLVED (from release.py resolve), DEPLOY_MODE, VM_TARGET
 # and the app secrets.
 set -euo pipefail

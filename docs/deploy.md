@@ -1,6 +1,6 @@
-# Deploying the apps (homelab-deploy)
+# Deploying the apps (homelab-deploy-apps)
 
-**Actions → homelab-deploy → Run workflow.**
+**Actions → homelab-deploy-apps → Run workflow.**
 
 | Field | Choices | Default |
 |---|---|---|
@@ -96,7 +96,7 @@ Each app has its own number, `major.minor.0`, starting at **1.1.0**. It is a sec
 | The same image again | keeps its number |
 | A new major | set `first_version: "2.0.0"` (all apps) in `release/components.yml`, or on one component |
 
-The third part stays 0. `homelab-deploy` gives the numbers, and its runs wait for each other, so two
+The third part stays 0. `homelab-deploy-apps` gives the numbers, and its runs wait for each other, so two
 builds do not get the same number. An app repo's **Homelab DEV** gets its number through the run it
 starts. Numbering follows the order images are numbered, not commit order.
 
@@ -115,12 +115,12 @@ The earlier number is in the previous run's log (`now ...`). Put `latest` back a
 
 ## Homelab DEV (from an app repo)
 
-It builds the image, then starts `homelab-deploy` on the `dev` branch of this repo for that app, with
+It builds the image, then starts `homelab-deploy-apps` on the `dev` branch of this repo for that app, with
 `source_ref` = the commit it built. It needs the secret `HOMELAB_DISPATCH_TOKEN`.
 
 ## One-time setup
 
-1. The workflow appears in Actions only after `homelab-deploy.yml` is on the default branch (`main`).
+1. The workflow appears in Actions only after `homelab-deploy-apps.yml` is on the default branch (`main`).
 2. `SOURCE_REPO_TOKEN` and each image package's **Write** access for this repo: see
    [ci-setup.md](ci-setup.md#building-service-images).
 
@@ -128,7 +128,7 @@ It builds the image, then starts `homelab-deploy` on the `dev` branch of this re
 
 Add it under `components` in `release/components.yml` (`playbook: services` or `frontend` decides
 which field lists it), add a step to a plan file, give its role's image the `image_tag` form used by
-the others, add a play to the playbook, and any new secrets to `homelab-deploy.yml`.
+the others, add a play to the playbook, and any new secrets to `homelab-deploy-apps.yml`.
 
 ## Not covered
 

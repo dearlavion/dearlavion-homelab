@@ -5,7 +5,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | File | Deploys | Dropdown |
 |---|---|---|
 | `homelab-deploy-infra.yml` | Proxmox host, template, VMs. Can force a toolbox rebuild. | `target` (toolbox, infra, infra-vms:<vm>, rebuild:<vm>, ...) |
-| `homelab-deploy.yml` | Backend services and UIs, as a package or separately; builds missing images, then shows what is deployed (see [deploy.md](deploy.md)) | `package`, `ui`, `service`, `source_ref`, `deploy_mode`, `vm_target` |
+| `homelab-deploy-apps.yml` | Backend services and UIs, as a package or separately; builds missing images, then shows what is deployed (see [deploy.md](deploy.md)) | `package`, `ui`, `service`, `source_ref`, `deploy_mode`, `vm_target` |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
 | `homelab-cleanup.yml` | Deploys nothing: cleans up one VM (see `docs/cleanup.md`) | `target` (docker-images), `vm` (k8s-cp, k8s-w1, k8s-w2, devops, vm-runner) |
@@ -18,12 +18,12 @@ yet** (first run, or after `toolbox/` changed). In `homelab-deploy-infra`, targe
 
 ## Building service images
 
-`homelab-deploy` takes the commit of `source_ref` (default `dev`) in each chosen app repo. If the
+`homelab-deploy-apps` takes the commit of `source_ref` (default `dev`) in each chosen app repo. If the
 registry has no image for it, a GitHub-hosted job builds its `Dockerfile` and pushes `:<commit>`
 (Travel Besty UI with `BUILD_CONFIG=homelab`), and only then deploys. If a build fails, nothing is
 deployed. "Service repo" below includes the UI repos.
 
-An app repo's own **Homelab DEV** workflow builds the image first, then starts `homelab-deploy` for
+An app repo's own **Homelab DEV** workflow builds the image first, then starts `homelab-deploy-apps` for
 that commit, so nothing is built twice.
 
 One-time setup:

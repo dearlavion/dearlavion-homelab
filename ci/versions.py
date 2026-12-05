@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What is deployed in the k3s cluster, and what failed, as Markdown (last job of homelab-deploy).
+"""What is deployed in the k3s cluster, and what failed, as Markdown (last job of homelab-deploy-apps).
 
 First table: what is running, taken from ready pods only. Second table: versions that failed, from
 pods that are not ready and from the jobs of this run (RUN_* variables, set by the workflow).
