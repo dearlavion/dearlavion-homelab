@@ -6,7 +6,7 @@ map $http_x_forwarded_proto $fwd_proto {
   ""      $scheme;
 }
 
-# Brute-force guard for login and sign-up, per visitor. The key is the client IP Cloudflare adds;
+# Brute-force guard for login, sign-up and password reset, per visitor. The key is the client IP Cloudflare adds;
 # requests without it (LAN) are keyed by the connecting address.
 map $http_cf_connecting_ip $tb_client {
   default $http_cf_connecting_ip;
@@ -29,8 +29,8 @@ server {
   proxy_set_header X-Forwarded-Proto $fwd_proto;
 
   # The ONLY auth endpoints the storefront uses. Everything else under /api/auth/ (token verify,
-  # internal lookups, superadmin, password reset ...) is not reachable through this site.
-  location ~ ^/api/auth/auth/(login|register)$ {
+  # internal lookups, superadmin ...) is not reachable through this site.
+  location ~ ^/api/auth/auth/(login|register|forgot-password|reset-password)$ {
     limit_req zone=tb_auth burst=10 nodelay;
     rewrite ^/api/auth/(.*)$ /$1 break;
     proxy_pass {{ travel_besty_ui_auth_upstream }};

@@ -30,11 +30,13 @@ auth_service_session_cookie_secure: "true"
 auth_service_frontend_origins: "https://security.travelbesty.store"
 auth_service_extra_env: {}                 # any other env var from the service README
 
-# ---- Superadmin password reset email (SMTP) ----
+# ---- Password reset email (SMTP) ----
 auth_service_smtp_host: smtp.gmail.com
 auth_service_smtp_port: "587"
 # Page the emailed link opens. The app's own default points to localhost.
 auth_service_security_reset_url: "https://security.travelbesty.store/reset-password"
+# Projects whose users get a reset email too: customer=reset-page pairs, comma separated.
+auth_service_project_reset_urls: "travelbesty=https://travelbesty.store/reset-password"
 
 # ---- Secrets: read from the CI container's environment (GitHub Actions secrets) ----
 auth_service_mongodb_uri: "{{ lookup('env', 'AUTH_MONGODB_URI') }}"
@@ -77,4 +79,5 @@ auth_service_env:
   SMTP_USERNAME: "{{ auth_service_smtp_username }}"
   SMTP_PASSWORD: "{{ auth_service_smtp_password }}"
   SECURITY_RESET_URL: "{{ auth_service_security_reset_url }}"
+  PROJECT_RESET_URLS: "{{ auth_service_project_reset_urls }}"
   JAVA_TOOL_OPTIONS: "{{ auth_service_java_tool_options | trim }}"

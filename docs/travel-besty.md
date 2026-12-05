@@ -59,8 +59,15 @@ with permission checks; an older image lets any admin change data.
 
 ## Passwords and sessions
 
-There is no password reset by email for store users. An admin sets a new password in **Admin →
-Users**. Logins last 24 hours by default, then the user logs in again.
+**Forgot password** emails the user a link to `https://travelbesty.store/reset-password`. The link works
+once and expires after 15 minutes; the new password needs 8+ characters. It needs:
+
+- the auth service's SMTP secrets (`AUTH_SMTP_USERNAME`, `AUTH_SMTP_PASSWORD`, see [auth-service.md](auth-service.md)),
+- an auth service image built with `PROJECT_RESET_URLS` support (the address is `auth_service_project_reset_urls`),
+- the public address below, since the emailed link points there.
+
+An admin can also set a new password in **Admin → Users**. Logins last 24 hours by default, then the user
+logs in again. A password reset does not end logins that were already issued.
 
 ## Not deployed yet
 
