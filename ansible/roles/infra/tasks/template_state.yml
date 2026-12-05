@@ -1,0 +1,28 @@
+---
+# Sets infra_template_exists / infra_template_ready. Refuses to go on if the ID belongs to another VM.
+- name: Check whether VM {{ infra_template_id }} exists
+  ansible.builtin.stat:
+    path: "/etc/pve/qemu-server/{{ infra_template_id }}.conf"
+  register: infra_template_conf
+
+- name: Read its configuration
+  ansible.builtin.command: qm config {{ infra_template_id }}
+  register: infra_template_config
+  changed_when: false
+  when: infra_template_conf.stat.exists
+
+- name: Note the state of the template
+  ansible.builtin.set_fact:
+    infra_template_exists: "{{ infra_template_conf.stat.exists }}"
+    infra_template_ready: >-
+      {{ infra_template_conf.stat.exists
+         and 'template: 1' in (infra_template_config.stdout_lines | default([])) }}
+
+- name: VM {{ infra_template_id }} must be our template
+  ansible.builtin.assert:
+    that: "('name: ' ~ infra_template_name) in infra_template_config.stdout_lines"
+    fail_msg: >-
+      VM {{ infra_template_id }} exists but is not named {{ infra_template_name }}, so it is left
+      alone. Nothing was deleted.
+    quiet: true
+  when: infra_template_conf.stat.exists

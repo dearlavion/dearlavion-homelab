@@ -1,0 +1,67 @@
+---
+# Read only. Creating VMs needs every host setup step; list all that are missing.
+- name: Look at the package repositories, swap setting and cloud-init snippet
+  ansible.builtin.shell: |
+    cd /etc/apt/sources.list.d
+    for f in pve-enterprise.sources ceph.sources; do
+      if [ -f "$f" ] && ! grep -q '^Enabled: false' "$f"; then echo "enterprise repo still enabled ($f)"; fi
+    done
+    for f in pve-enterprise.list ceph.list; do
+      if [ -f "$f" ] && grep -q '^deb ' "$f"; then echo "enterprise repo still enabled ($f)"; fi
+    done
+    if [ ! -f {{ 'proxmox.sources' if ansible_distribution_release == 'trixie' else 'pve-no-subscription.list' }} ]; then
+      echo "no-subscription repo not added"
+    fi
+    if [ "$(sysctl -n vm.swappiness)" != "{{ infra_swappiness }}" ]; then echo "swappiness not set"; fi
+    if [ ! -f /var/lib/vz/snippets/vendor.yaml ]; then echo "cloud-init snippet missing"; fi
+  args:
+    executable: /bin/bash
+  register: infra_check_files
+  changed_when: false
+
+- name: Read the content types of storage 'local'
+  ansible.builtin.command: pvesh get /storage/local --output-format json
+  register: infra_check_storage
+  changed_when: false
+
+- name: Look at the template
+  ansible.builtin.include_tasks: template_state.yml
+
+- name: List Proxmox users
+  ansible.builtin.command: pveum user list --output-format json
+  register: infra_check_users
+  changed_when: false
+
+- name: List the Terraform user's tokens
+  ansible.builtin.command: pveum user token list {{ infra_tf_user }} --output-format json
+  register: infra_check_tokens
+  changed_when: false
+  when: infra_tf_user in (infra_check_users.stdout | from_json | map(attribute='userid') | list)
+
+- name: Check for the saved token file on the controller
+  ansible.builtin.stat:
+    path: "{{ infra_tf_token_file }}"
+  delegate_to: localhost
+  become: false
+  register: infra_check_token_file
+
+- name: Collect what is missing
+  ansible.builtin.set_fact:
+    infra_missing: >-
+      {{ infra_check_files.stdout_lines
+         + (["storage 'local' does not allow all content types"]
+            if (infra_local_content.split(',')
+                | difference((infra_check_storage.stdout | from_json).content.split(','))) else [])
+         + ([] if infra_template_ready | bool else ['template ' ~ infra_template_id ~ ' missing or unfinished'])
+         + ([] if infra_tf_token_name in (infra_check_tokens.stdout | default('[]', true) | from_json
+                                          | map(attribute='tokenid') | list)
+            else ['Terraform API token missing in Proxmox'])
+         + ([] if infra_check_token_file.stat.exists else ['saved API token file missing']) }}
+
+- name: Host setup must be complete
+  ansible.builtin.assert:
+    that: infra_missing | length == 0
+    fail_msg: >-
+      ERROR: host setup is incomplete: {{ infra_missing | join('; ') }}. Run again with Setup Host
+      on (-e setup_host=true). No VM was changed.
+    quiet: true

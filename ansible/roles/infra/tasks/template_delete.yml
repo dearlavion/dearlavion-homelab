@@ -1,0 +1,14 @@
+---
+- name: Look at the template
+  ansible.builtin.include_tasks: template_state.yml
+
+# VMs are full clones, so they keep working without the template.
+- name: Delete template {{ infra_template_id }}
+  ansible.builtin.command: qm destroy {{ infra_template_id }} --purge
+  when: infra_template_exists | bool
+
+- name: Result
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Template ' ~ infra_template_id ~ (' deleted.' if infra_template_exists | bool
+         else ' does not exist: nothing to delete.') }}
