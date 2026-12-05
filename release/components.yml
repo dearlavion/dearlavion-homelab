@@ -3,6 +3,8 @@
 
 owner: dearlavion          # GitHub owner and ghcr.io namespace; repo and image share the name
 
+first_version: "1.1.0"     # first build number of each app; each new image: minor + 1. Raise the major here.
+
 releases:                  # release name -> plan files, deployed in this order
   security: [security]
   travelbesty: [travelbesty]

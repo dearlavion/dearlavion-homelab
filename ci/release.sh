@@ -27,7 +27,8 @@ done_list=()
 for step in ${steps[@]+"${steps[@]}"}; do
   read -r component playbook version <<< "$step"
   echo
-  echo "=============== $component -> ${version:0:7} ==============="
+  short="$version"; if [ ${#version} -eq 40 ]; then short="${version:0:7}"; fi
+  echo "=============== $component -> $short ==============="
   service="" app=""
   if [ "$playbook" = services ]; then service="$component"; else app="$component"; fi
   if ! PLAYBOOK="$playbook" SERVICE="$service" APP="$app" IMAGE_TAG="$version" \
@@ -35,7 +36,7 @@ for step in ${steps[@]+"${steps[@]}"}; do
     echo >&2
     echo "ERROR: $component failed. Later steps were NOT run." >&2
     echo "Deployed before it (still running the new version): ${done_list[*]:-none}" >&2
-    echo "To roll back, put the earlier commit SHA in release/ and run again (docs/release.md)." >&2
+    echo "To roll back, put the earlier build number in release/ and run again (docs/release.md)." >&2
     exit 1
   fi
   done_list+=("$component")

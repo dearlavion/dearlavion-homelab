@@ -76,6 +76,8 @@ jobs:
   build-app:
     if: inputs.build
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
     permissions:
       contents: read
       packages: write
@@ -124,6 +126,29 @@ jobs:
             ghcr.io/dearlavion/${{ env.APP }}:${{ steps.source.outputs.sha }}
           cache-from: type=gha,scope=${{ env.APP }}
           cache-to: type=gha,mode=max,scope=${{ env.APP }}
+
+  # ----------------------------
+  # Build number for the image (1.1.0, 1.2.0, ...): the one just built, or with build off the
+  # current :homelab. A second tag only; the deploy below does not wait for it.
+  # ----------------------------
+  number:
+    needs: build-app
+    if: "!cancelled() && (needs.build-app.result == 'success' || needs.build-app.result == 'skipped')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Give the image its build number
+        env:
+          COMPONENT: ${{ inputs.app }}
+          TAG: ${{ needs.build-app.outputs.sha || 'homelab' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
+          python3 ci/buildnumber.py assign --component "$COMPONENT" --tag "$TAG"
 
   # ----------------------------
   # 3. vm-runner: pull the toolbox and deploy

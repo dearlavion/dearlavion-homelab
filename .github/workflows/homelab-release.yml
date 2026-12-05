@@ -1,6 +1,7 @@
 # homelab-release.yml
 # One-click release to k3s: take the latest dev commit of each app, build any image that is missing,
-# then deploy one app at a time in the order given in release/ (docs/release.md).
+# give each new image a build number (1.1.0, 1.2.0, ...), then deploy one app at a time in the
+# order given in release/ (docs/release.md).
 # Manual only: Actions -> homelab-release -> Run workflow -> pick a release.
 name: homelab-release
 
@@ -103,6 +104,31 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.repo }}
           cache-to: type=gha,mode=max,scope=${{ matrix.repo }}
 
+  # 3. a build number for every new image (a second tag, nothing is rebuilt)
+  number:
+    needs: [resolve, build]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success'
+      && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      resolved: ${{ steps.number.outputs.resolved }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Give each image its build number
+        id: number
+        env:
+          RESOLVED: ${{ needs.resolve.outputs.resolved }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
+          if [ "$RESOLVED" = "{}" ]; then echo "resolved={}" >> "$GITHUB_OUTPUT"; exit 0; fi
+          python3 ci/buildnumber.py assign --resolved "$RESOLVED"
+
   build-toolbox:
     needs: resolve
     uses: ./.github/workflows/build-toolbox.yml
@@ -110,13 +136,11 @@ jobs:
       contents: read
       packages: write
 
-  # 3. deploy on vm-runner, one app at a time
+  # 4. deploy on vm-runner, one app at a time
   deploy:
-    needs: [resolve, build, build-toolbox]
-    # build is skipped when every image exists; never deploy after a failed build
-    if: >-
-      !cancelled() && needs.resolve.result == 'success' && needs.build-toolbox.result == 'success'
-      && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    needs: [number, build-toolbox]
+    # number only succeeds after a successful (or unneeded) build
+    if: "!cancelled() && needs.number.result == 'success' && needs.build-toolbox.result == 'success'"
     runs-on: [self-hosted, proxmox-deploy]
     permissions:
       contents: read
@@ -137,7 +161,7 @@ jobs:
         env:
           STATE_DIR: /var/lib/homelab-state
           RELEASE: ${{ inputs.release }}
-          RESOLVED: ${{ needs.resolve.outputs.resolved }}
+          RESOLVED: ${{ needs.number.outputs.resolved }}
           TF_VAR_net_prefix: ${{ vars.NET_PREFIX }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Secrets: passed through by NAME below, never written into the script

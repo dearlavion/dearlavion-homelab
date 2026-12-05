@@ -22,6 +22,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SHA = re.compile(r"[0-9a-f]{40}")
+SEMVER = re.compile(r"\d+\.\d+\.\d+")   # build number, see buildnumber.py
 MANIFEST_TYPES = ", ".join([
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.oci.image.manifest.v1+json",
@@ -59,10 +60,10 @@ def load_steps(config, release):
                 raise ReleaseError(f"release/{name}.yml: unknown component '{component}'.")
             if component in seen:
                 raise ReleaseError(f"{component} is listed twice in release '{release}'.")
-            if version not in ("latest", "skip") and not SHA.fullmatch(version):
+            if version not in ("latest", "skip") and not (SHA.fullmatch(version) or SEMVER.fullmatch(version)):
                 raise ReleaseError(
-                    f"release/{name}.yml: version of {component} must be latest, skip or a full "
-                    f"40-character commit SHA in quotes. Got '{version}'.")
+                    f"release/{name}.yml: version of {component} must be latest, skip, a build number "
+                    f"such as 1.2.0, or a full 40-character commit SHA, in quotes. Got '{version}'.")
             seen.add(component)
             steps.append((component, version))
     return steps
@@ -150,6 +151,8 @@ def resolve(config, args):
         else:
             sha, source = version, "pinned"
         exists = image_exists(owner, info["repo"], sha)
+        if not exists and SEMVER.fullmatch(sha):
+            raise ReleaseError(f"{component}: there is no build {sha}. Nothing was changed.")
         print(f"{component}: {short(sha)} ({source}), image {'found' if exists else 'MISSING, will build'}")
         resolved[component] = sha
         if not exists:
@@ -172,8 +175,8 @@ def plan(config, args):
             continue
         info = config["components"][component]
         sha = resolved.get(component, "")
-        if not SHA.fullmatch(sha):
-            raise ReleaseError(f"No commit was resolved for {component}. Run the workflow again.")
+        if not (SHA.fullmatch(sha) or SEMVER.fullmatch(sha)):
+            raise ReleaseError(f"No version was resolved for {component}. Run the workflow again.")
         image = f"ghcr.io/{owner}/{info['repo']}"
         current = running_image(info["deployment"])
         tag = current[len(image) + 1:] if current.startswith(image + ":") else current

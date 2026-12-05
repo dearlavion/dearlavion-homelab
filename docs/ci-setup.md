@@ -8,6 +8,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | `homelab-services.yml` | Backend services (k3s, or Docker on a VM); builds the image first by default | `service` (auth-service, store-service), `build`, `source_ref` |
 | `homelab-frontend.yml` | UIs (k3s, or Docker on a VM); builds the image first by default | `app` (security-ui, travel-besty-ui), `build`, `source_ref` |
 | `homelab-release.yml` | Several apps to k3s in order, latest `dev` commits, built if needed (see [release.md](release.md)) | `release` (security, travelbesty, all) |
+| `homelab-versions.yml` | Deploys nothing: shows what is deployed in k3s (see [versions.md](versions.md)) | none; also runs after deploys |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
 | `homelab-cleanup.yml` | Deploys nothing: cleans up one VM (see `docs/cleanup.md`) | `target` (docker-images), `vm` (k8s-cp, k8s-w1, k8s-w2, devops, vm-runner) |
