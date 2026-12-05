@@ -1,4 +1,4 @@
-# What homelab-release knows about each deployable piece, and what each release contains.
+# What homelab-deploy knows about each deployable app, and what each package contains.
 # Order and versions are in the plan files (security.yml, travelbesty.yml).
 
 owner: dearlavion          # GitHub owner and ghcr.io namespace; repo and image share the name

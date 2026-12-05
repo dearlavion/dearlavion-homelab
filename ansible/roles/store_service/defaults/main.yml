@@ -8,7 +8,7 @@ store_service_vm_id: 101                   # k8s-w1
 store_service_vm_user: ubuntu
 
 # ---- What ----
-# image_tag: a commit SHA from homelab-release; empty = :homelab (the latest build)
+# image_tag: a build number or commit SHA from homelab-deploy; empty = :homelab (the latest build)
 store_service_image: "ghcr.io/dearlavion/dearlavion-spring-store-engine-service:{{ image_tag | default('homelab', true) }}"
 store_service_container_name: store-service
 store_service_port: 4010

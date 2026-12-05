@@ -1,15 +1,14 @@
 # Security UI → k8s-w1 (Docker)
 
-Workflow: **Actions → homelab-frontend → Run workflow → app `security-ui`**. It builds the image
-first by default (`build` on, `source_ref` `main`); turn `build` off to redeploy the existing image
-([ci-setup.md](ci-setup.md#building-service-images)).
+Workflow: **Actions → homelab-deploy → Run workflow → `ui` = `security`** ([deploy.md](deploy.md)).
+A missing image is built first.
 (or build and deploy from the UI repo: in `dearlavion-security-ui`, **Actions → Homelab DEV → Run workflow**, pick
 `vm_target` and `deploy_mode`). Pushing to `dev` does not deploy.
 
 ```
 UI repo, run by hand ─► homelab-dev.yml: build image ghcr.io/dearlavion/dearlavion-security-ui:homelab
-                          └─ gh workflow run homelab-frontend.yml (needs HOMELAB_DISPATCH_TOKEN)
-homelab-frontend ─► vm-runner: docker run toolbox ─► ansible playbook/frontend.yml -e app=security-ui
+                          └─ gh workflow run homelab-deploy.yml (needs HOMELAB_DISPATCH_TOKEN)
+homelab-deploy ─► vm-runner: docker run toolbox ─► ansible playbook/frontend.yml -e app=security-ui
    SSH ubuntu@<NET_PREFIX>.101 (k8s-w1): install Docker (if missing) → docker login ghcr.io
    → check the auth service answers /actuator/health = UP → render /etc/security-ui/nginx.conf
    → docker run security-ui  -p 8080:80  (nginx.conf mounted over the image's) → wait for HTTP 200

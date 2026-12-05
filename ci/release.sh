@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# homelab-release, deploy step. Runs INSIDE the toolbox container on vm-runner
-# (same mounts as ci/run.sh). Needs RELEASE, RESOLVED (from release.py resolve) and the app secrets.
+# homelab-deploy, deploy step. Runs INSIDE the toolbox container on vm-runner
+# (same mounts as ci/run.sh). Needs RESOLVED (from release.py resolve), DEPLOY_MODE, VM_TARGET
+# and the app secrets.
 set -euo pipefail
 
-RELEASE="${RELEASE:?}"
 RESOLVED="${RESOLVED:?}"
+DEPLOY_MODE="${DEPLOY_MODE:-kube}"
+VM_TARGET="${VM_TARGET:-auto}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 # Hand files back to the runner user on exit (see ci/run.sh)
@@ -17,7 +19,8 @@ chmod 600 ~/.ssh/id_ed25519
 
 # Preflight: show what will change; every image must exist before anything is deployed.
 steps_file="$(mktemp)"
-python3 "$HERE/release.py" plan --release "$RELEASE" --resolved "$RESOLVED" --steps-file "$steps_file"
+python3 "$HERE/release.py" plan --resolved "$RESOLVED" --deploy-mode "$DEPLOY_MODE" \
+  --vm-target "$VM_TARGET" --steps-file "$steps_file"
 
 # Deploy in plan order. Each playbook waits for the rollout (and health, for the services),
 # so the next step starts only after this one is up.
@@ -32,14 +35,14 @@ for step in ${steps[@]+"${steps[@]}"}; do
   service="" app=""
   if [ "$playbook" = services ]; then service="$component"; else app="$component"; fi
   if ! PLAYBOOK="$playbook" SERVICE="$service" APP="$app" IMAGE_TAG="$version" \
-       DEPLOY_MODE=kube VM_TARGET=auto bash "$HERE/run.sh" < /dev/null; then
+       DEPLOY_MODE="$DEPLOY_MODE" VM_TARGET="$VM_TARGET" bash "$HERE/run.sh" < /dev/null; then
     echo >&2
     echo "ERROR: $component failed. Later steps were NOT run." >&2
     echo "Deployed before it (still running the new version): ${done_list[*]:-none}" >&2
-    echo "To roll back, put the earlier build number in release/ and run again (docs/release.md)." >&2
+    echo "To roll back, put the earlier build number in release/ and run again (docs/deploy.md)." >&2
     exit 1
   fi
   done_list+=("$component")
 done
 echo
-echo "Release '$RELEASE' finished. Deployed: ${done_list[*]:-nothing (all skipped)}"
+echo "Finished. Deployed: ${done_list[*]:-nothing (all skipped)}"

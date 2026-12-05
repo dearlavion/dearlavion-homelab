@@ -1,23 +1,65 @@
-# homelab-release.yml
-# One-click release to k3s: take the latest dev commit of each app, build any image that is missing,
-# give each new image a build number (1.1.0, 1.2.0, ...), then deploy one app at a time in the
-# order given in release/ (docs/release.md).
-# Manual only: Actions -> homelab-release -> Run workflow -> pick a release.
-name: homelab-release
+# homelab-deploy.yml
+# Deploys the apps, as a package (backend + UI), UIs only or services only: takes the commit of
+# source_ref, builds any image that is missing, gives each new image a build number (1.1.0, 1.2.0,
+# ...), then deploys one app at a time in the order given in release/ (docs/deploy.md).
+# Manual: Actions -> homelab-deploy -> Run workflow. App repos' "Homelab DEV" also start it.
+name: homelab-deploy
 
 on:
   workflow_dispatch:
     inputs:
-      release:
-        description: "What to deploy (all = security, then travelbesty)"
+      package:
+        description: "Deploy as package"
         required: true
         type: choice
         default: none
         options:
           - none
-          - security       # auth-service, then security-ui
-          - travelbesty    # store-service, then travel-besty-ui
+          - security
+          - travelbesty
           - all
+      ui:
+        description: "Deploy UI only"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - security
+          - travelbesty
+          - all
+      service:
+        description: "Deploy service only"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - security
+          - travelbesty
+          - all
+      source_ref:
+        description: "source_ref: branch, tag or commit of the app repos"
+        required: true
+        type: string
+        default: dev
+      deploy_mode:
+        description: "deploy_mode"
+        required: true
+        type: choice
+        default: kube
+        options:
+          - kube
+          - normal
+      vm_target:
+        description: "vm_target (kube needs auto)"
+        required: true
+        type: choice
+        default: auto
+        options:
+          - auto
+          - k8s-w1
+          - k8s-w2
 
 permissions:
   contents: read
@@ -30,7 +72,6 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/dearlavion/dearlavion-homelab-toolbox
-  SOURCE_BRANCH: dev      # branch of the app repos that gets released
 
 jobs:
   # 1. which commit of each app, and which images are missing
@@ -45,20 +86,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Latest commit of each app repo
+      - name: Commit of each chosen app
         id: resolve
         env:
-          RELEASE: ${{ inputs.release }}
+          PACKAGE: ${{ inputs.package }}
+          UI: ${{ inputs.ui }}
+          SERVICE: ${{ inputs.service }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          DEPLOY_MODE: ${{ inputs.deploy_mode }}
+          VM_TARGET: ${{ inputs.vm_target }}
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           GHCR_USER: ${{ vars.GHCR_USER }}
         run: |
-          if [ "$RELEASE" = none ]; then
-            echo "::error::Choose a release (security, travelbesty or all). Nothing was changed."; exit 1
-          fi
           python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
-          python3 ci/release.py resolve --release "$RELEASE" --branch "$SOURCE_BRANCH"
+          python3 ci/release.py resolve --package "$PACKAGE" --ui "$UI" --service "$SERVICE" \
+            --ref "$SOURCE_REF" --deploy-mode "$DEPLOY_MODE" --vm-target "$VM_TARGET"
 
   # 2. build only what is not in the registry yet
   build:
@@ -156,11 +200,12 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker pull "$IMAGE:$TOOLBOX_TAG"
 
-      - name: Deploy ${{ inputs.release }}
+      - name: Deploy (${{ inputs.deploy_mode }})
         shell: bash   # pipefail, so a failure is not hidden by tee
         env:
           STATE_DIR: /var/lib/homelab-state
-          RELEASE: ${{ inputs.release }}
+          DEPLOY_MODE: ${{ inputs.deploy_mode }}
+          VM_TARGET: ${{ inputs.vm_target }}
           RESOLVED: ${{ needs.number.outputs.resolved }}
           TF_VAR_net_prefix: ${{ vars.NET_PREFIX }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -180,7 +225,7 @@ jobs:
             -v "$GITHUB_WORKSPACE":/work \
             -v "$STATE_DIR":/state \
             -v "$HOME/.ssh":/ssh-ro:ro \
-            -e RELEASE -e RESOLVED -e TF_VAR_net_prefix \
+            -e RESOLVED -e DEPLOY_MODE -e VM_TARGET -e TF_VAR_net_prefix \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e GITHUB_TOKEN -e GITHUB_ACTOR \
             -e AUTH_MONGODB_URI -e AUTH_JWT_SECRET -e AUTH_SERVICE_KEY \
@@ -194,8 +239,8 @@ jobs:
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/release.log" ]; then
-            { echo '```'; sed -n '/^Release: /,/step(s) to deploy/p' "$RUNNER_TEMP/release.log"
-              grep -E '^(ERROR|Release .* finished|Deployed before)' "$RUNNER_TEMP/release.log" || true
+            { echo '```'; sed -n '/^Deploying /,/step(s) to deploy/p' "$RUNNER_TEMP/release.log"
+              grep -E '^(ERROR|Finished\.|Deployed before)' "$RUNNER_TEMP/release.log" || true
               echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 

@@ -10,7 +10,7 @@
   ansible.builtin.assert:
     that: security_ui_kube_auth_svc.stdout | length > 0
     fail_msg: >-
-      ERROR: no "auth" service in the cluster. Run homelab-services with deploy_mode=kube first.
+      ERROR: no "auth" service in the cluster. Run homelab-deploy (service=security) with deploy_mode=kube first.
     quiet: true
 
 - name: nginx config, Deployment and Service

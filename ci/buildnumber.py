@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build numbers: gives each new image a version tag such as 1.1.0, 1.2.0, ... (docs/release.md).
+"""Build numbers: gives each new image a version tag such as 1.1.0, 1.2.0, ... (docs/deploy.md).
 
 The number is only a second tag on an image already in the registry (nothing is rebuilt). The minor
 goes up by one for every new image of an app; the major comes from first_version in
 release/components.yml. An image that already has a version keeps it.
 
   assign --component auth-service --tag <commit sha | homelab>
-  assign --resolved '{"auth-service": "<commit sha>", ...}'      (used by homelab-release)
+  assign --resolved '{"auth-service": "<commit sha>", ...}'      (used by homelab-deploy)
 
 Run only from homelab-* workflows that share a concurrency group, so two runs cannot pick the same
 number. Needs GITHUB_TOKEN with packages: write.
@@ -49,7 +49,7 @@ class Registry:
         self.bearer = json.loads(body)["token"]
 
     def _call(self, url, headers, method="GET", data=None):
-        request = urllib.request.Request(url, headers={"User-Agent": "homelab-release", **headers},
+        request = urllib.request.Request(url, headers={"User-Agent": "homelab-deploy", **headers},
                                          method=method, data=data)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:

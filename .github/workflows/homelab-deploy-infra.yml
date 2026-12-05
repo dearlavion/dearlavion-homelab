@@ -4,7 +4,7 @@
 # The TOOLBOX image (Ansible + Terraform) used by every homelab-* workflow is built by
 # build-toolbox.yml, only when its tag is missing from GHCR (first run, or after
 # toolbox/ changed). Target "toolbox" here forces a rebuild and deploys nothing.
-# Services live in homelab-services.yml, UIs in homelab-frontend.yml (later).
+# Backend services and UIs are deployed by homelab-deploy.yml.
 name: homelab-deploy-infra
 
 on:

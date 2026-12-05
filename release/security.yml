@@ -1,5 +1,5 @@
-# Security release: deployed top to bottom (backend first). See docs/release.md.
-# version: latest = newest commit on dev (built if needed)
+# Security release: deployed top to bottom (backend first). See docs/deploy.md.
+# version: latest = newest commit of source_ref, default dev (built if needed)
 #          skip   = do not deploy this one
 #          "1.2.0" or "<40-character commit SHA>" = pin it, e.g. to roll back
 steps:

@@ -8,7 +8,7 @@ auth_service_vm_id: 101                    # k8s-w1
 auth_service_vm_user: ubuntu
 
 # ---- What ----
-# image_tag: a commit SHA from homelab-release; empty = :homelab (the latest build)
+# image_tag: a build number or commit SHA from homelab-deploy; empty = :homelab (the latest build)
 auth_service_image: "ghcr.io/dearlavion/dearlavion-spring-authentication-service:{{ image_tag | default('homelab', true) }}"
 auth_service_container_name: auth-service
 auth_service_port: 9081                    # app's own default; the image's EXPOSE 9082 is stale

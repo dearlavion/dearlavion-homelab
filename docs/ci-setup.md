@@ -5,9 +5,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | File | Deploys | Dropdown |
 |---|---|---|
 | `homelab-deploy-infra.yml` | Proxmox host, template, VMs. Can force a toolbox rebuild. | `target` (toolbox, infra, infra-vms:<vm>, rebuild:<vm>, ...) |
-| `homelab-services.yml` | Backend services (k3s, or Docker on a VM); builds the image first by default | `service` (auth-service, store-service), `build`, `source_ref` |
-| `homelab-frontend.yml` | UIs (k3s, or Docker on a VM); builds the image first by default | `app` (security-ui, travel-besty-ui), `build`, `source_ref` |
-| `homelab-release.yml` | Several apps to k3s in order, latest `dev` commits, built if needed (see [release.md](release.md)) | `release` (security, travelbesty, all) |
+| `homelab-deploy.yml` | Backend services and UIs, as a package or separately; builds missing images (see [deploy.md](deploy.md)) | `package`, `ui`, `service`, `source_ref`, `deploy_mode`, `vm_target` |
 | `homelab-versions.yml` | Deploys nothing: shows what is deployed in k3s (see [versions.md](versions.md)) | none; also runs after deploys |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
 | `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
@@ -21,20 +19,13 @@ yet** (first run, or after `toolbox/` changed). In `homelab-deploy-infra`, targe
 
 ## Building service images
 
-With `build` on (the default), a GitHub-hosted job checks out the service's repo at `source_ref`
-(default `main`), builds its `Dockerfile`, pushes `:homelab` and `:<commit>`, and only then deploys.
-If the build fails, nothing is deployed.
+`homelab-deploy` takes the commit of `source_ref` (default `dev`) in each chosen app repo. If the
+registry has no image for it, a GitHub-hosted job builds its `Dockerfile` and pushes `:<commit>`
+(Travel Besty UI with `BUILD_CONFIG=homelab`), and only then deploys. If a build fails, nothing is
+deployed. "Service repo" below includes the UI repos.
 
-`homelab-frontend` does the same for `security-ui` and `travel-besty-ui` (Travel Besty is built with
-`BUILD_CONFIG=homelab`). Everything below applies to both: "service repo" includes the UI repos, and
-for UIs the workflow is `homelab-frontend.yml`.
-
-- **`build` on:** you want the latest code of `source_ref` running. Check the branch first: it
-  replaces whatever `:homelab` was there.
-- **`build` off:** only deploy settings or secrets changed; the image already in the registry is used.
-
-A service repo's own **Homelab DEV** workflow still builds from the branch you run it on, then calls
-this workflow with `build` off, so nothing is built twice.
+An app repo's own **Homelab DEV** workflow builds the image first, then starts `homelab-deploy` for
+that commit, so nothing is built twice.
 
 One-time setup:
 
@@ -48,13 +39,8 @@ One-time setup:
    **Homelab DEV** to push too, add the service repo there with **Write**. Also check that
    `GHCR_TOKEN`'s account can read the package.
 
-A new service or UI also needs a line in the `APP` map of `homelab-services.yml` or
-`homelab-frontend.yml`.
-
 All workflows share one `concurrency` group (`homelab-deploy`), so only one runs at a time.
-To add a service: add a role under `ansible/roles/`, a play in `playbook/services.yml`,
-an option in `homelab-services.yml`, and any new secrets to that file. UIs: same with
-`playbook/frontend.yml` and `homelab-frontend.yml` (see `docs/security-ui.md`).
+To add a service or UI, see [deploy.md](deploy.md#add-an-app).
 
 | Machine | IP | Role |
 |---|---|---|

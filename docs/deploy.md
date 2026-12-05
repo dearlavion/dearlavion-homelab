@@ -1,0 +1,96 @@
+# Deploying the apps (homelab-deploy)
+
+**Actions → homelab-deploy → Run workflow.**
+
+| Field | Choices | Default |
+|---|---|---|
+| Deploy as package (`package`) | `none`, `security`, `travelbesty`, `all` | `none` |
+| Deploy UI only (`ui`) | `none`, `security`, `travelbesty`, `all` | `none` |
+| Deploy service only (`service`) | `none`, `security`, `travelbesty`, `all` | `none` |
+| `source_ref` | branch, tag or commit of the app repos | `dev` |
+| `deploy_mode` | `kube` (k3s), `normal` (Docker on a VM) | `kube` |
+| `vm_target` | `auto`, `k8s-w1`, `k8s-w2` | `auto` |
+
+| Choice | `package` | `ui` | `service` |
+|---|---|---|---|
+| `security` | auth-service, security-ui | security-ui | auth-service |
+| `travelbesty` | store-service, travel-besty-ui | travel-besty-ui | store-service |
+| `all` | all four | both UIs | both services |
+
+Choices in several fields add up (an app is deployed once). With all three on `none` nothing runs.
+The order is always auth-service → security-ui → store-service → travel-besty-ui.
+It deploys as soon as you run it: there is no preview step or confirmation.
+
+`source_ref` applies to every chosen app, so a commit or tag fits only when one app is chosen.
+With `kube`, `vm_target` must be `auto`. `normal` is refused on a VM that is a k3s node.
+
+## What happens
+
+1. Takes the commit of `source_ref` in each chosen app repo.
+2. Builds its image if the registry does not have it (an existing one is reused).
+3. Gives each new image a [build number](#build-numbers).
+4. Checks that every image exists, and prints what will be deployed:
+
+   ```
+   Deploying to k3s:
+     1. auth-service     now homelab      -> 1.2.0    update
+     2. security-ui      now 1.4.0        -> 1.4.0    same version, redeploy
+   ```
+5. Deploys one app at a time, even if its version did not change, so changed settings, secrets,
+   nginx config and templates are applied too. In `kube` mode each must roll out (the two services
+   must also report `UP`) before the next starts.
+
+It **stops at the first failure**. Apps deployed before it keep the new version, and the failed app's
+Deployment may already point at the new image. There is no automatic rollback. Secrets are checked
+app by app, so a missing secret for a later app is found only at its step.
+
+Keep backend changes compatible with the UI that is still running.
+
+## Build numbers
+
+Each app has its own number, `major.minor.0`, starting at **1.1.0**. It is a second tag on the image
+(`:1.1.0` next to `:<commit>`), added without rebuilding.
+
+| Situation | Number |
+|---|---|
+| A new image of the app | previous minor + 1 (`1.1.0` → `1.2.0` → … → `1.10.0`) |
+| The same image again | keeps its number |
+| A new major | set `first_version: "2.0.0"` (all apps) in `release/components.yml`, or on one component |
+
+The third part stays 0. `homelab-deploy` gives the numbers, and its runs wait for each other, so two
+builds do not get the same number. An app repo's **Homelab DEV** gets its number through the run it
+starts. Numbering follows the order images are numbered, not commit order.
+
+## Pin, skip or roll back
+
+Edit the plan file in `release/`, commit, and run the workflow from that branch.
+
+| `version:` | Meaning |
+|---|---|
+| `latest` | the commit of `source_ref` (the default) |
+| `skip` | never deploy this app |
+| `"1.2.0"` | deploy exactly this build, e.g. to roll back |
+| `"<40-character commit SHA>"` | deploy exactly this commit |
+
+The earlier number is in the previous run's log (`now ...`). Put `latest` back afterwards.
+
+## Homelab DEV (from an app repo)
+
+It builds the image, then starts `homelab-deploy` on the `dev` branch of this repo for that app, with
+`source_ref` = the commit it built. It needs the secret `HOMELAB_DISPATCH_TOKEN`.
+
+## One-time setup
+
+1. The workflow appears in Actions only after `homelab-deploy.yml` is on the default branch (`main`).
+2. `SOURCE_REPO_TOKEN` and each image package's **Write** access for this repo: see
+   [ci-setup.md](ci-setup.md#building-service-images).
+
+## Add an app
+
+Add it under `components` in `release/components.yml` (`playbook: services` or `frontend` decides
+which field lists it), add a step to a plan file, give its role's image the `image_tag` form used by
+the others, add a play to the playbook, and any new secrets to `homelab-deploy.yml`.
+
+## Not covered
+
+The Cloudflare tunnel (`homelab-cloudflare-tunnel`).

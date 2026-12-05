@@ -3,12 +3,12 @@
 A table of what runs in the k3s cluster, on GitHub:
 **Actions → homelab-versions → the latest run → Summary.**
 
-It runs by itself after `homelab-release`, `homelab-services` or `homelab-frontend` finishes
+It runs by itself after `homelab-deploy` finishes
 (success or failure), and any time with **Run workflow**. It only reads; nothing is installed on the cluster.
 
 | Column | Meaning |
 |---|---|
-| Build | The [build number](release.md#build-numbers) of the running image; `no number` if it never got one |
+| Build | The [build number](deploy.md#build-numbers) of the running image; `no number` if it never got one |
 | Commit | The commit that is deployed (link), matched by image digest among recent commits when the image is not tagged with it |
 | Compared to `dev` | latest, or how many commits `dev` is ahead of what is deployed |
 | Ready | Ready pods / wanted, and the node. ❌ when they differ |

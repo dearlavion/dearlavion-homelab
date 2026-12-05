@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Releases for homelab-release (files in release/, see docs/release.md).
+"""Deploy steps for homelab-deploy (files in release/, see docs/deploy.md).
 
-  resolve  the commit to release for each component, and which of those have no image yet
+  resolve  the commit to deploy for each chosen component, and which of those have no image yet
   plan     show what runs now -> what will be deployed, and list the steps
 
 resolve runs on a GitHub-hosted runner, plan runs in the toolbox on vm-runner.
@@ -69,6 +69,19 @@ def load_steps(config, release):
     return steps
 
 
+def select(config, package, ui, service):
+    """The chosen components in deploy order. The three choices add up."""
+    chosen = set()
+    for choice, playbook in ((package, None), (ui, "frontend"), (service, "services")):
+        if choice in ("", "none"):
+            continue
+        chosen |= {c for c, _ in load_steps(config, choice)
+                   if playbook is None or config["components"][c]["playbook"] == playbook}
+    if not chosen:
+        raise ReleaseError("Nothing chosen: pick a package, a UI or a service. Nothing was changed.")
+    return [step for step in load_steps(config, "all") if step[0] in chosen]
+
+
 # ---------------------------------------------------------------- GitHub and GHCR
 
 def http(url, headers, method="GET"):
@@ -78,7 +91,7 @@ def http(url, headers, method="GET"):
 
 
 def latest_commit(owner, repo, branch):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "homelab-release"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "homelab-deploy"}
     token = os.environ.get("SOURCE_REPO_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -87,7 +100,7 @@ def latest_commit(owner, repo, branch):
         return json.loads(http(url, headers))["sha"]
     except urllib.error.HTTPError as error:
         raise ReleaseError(
-            f"Cannot read branch '{branch}' of {owner}/{repo} (HTTP {error.code}). Check the branch name, "
+            f"Cannot read '{branch}' of {owner}/{repo} (HTTP {error.code}). Check source_ref, "
             "and that SOURCE_REPO_TOKEN can read this repo (docs/ci-setup.md).") from error
 
 
@@ -96,14 +109,14 @@ def image_exists(owner, repo, tag):
     user, token = os.environ.get("GHCR_USER"), os.environ.get("GHCR_TOKEN")
     if not (user and token):
         user, token = os.environ.get("GITHUB_ACTOR"), os.environ.get("GITHUB_TOKEN")
-    headers = {"User-Agent": "homelab-release"}
+    headers = {"User-Agent": "homelab-deploy"}
     if user and token:
         headers["Authorization"] = "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
     try:
         url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{owner}/{repo}:pull"
         bearer = json.loads(http(url, headers))["token"]
         http(f"https://ghcr.io/v2/{owner}/{repo}/manifests/{tag}",
-             {"Authorization": f"Bearer {bearer}", "Accept": MANIFEST_TYPES, "User-Agent": "homelab-release"},
+             {"Authorization": f"Bearer {bearer}", "Accept": MANIFEST_TYPES, "User-Agent": "homelab-deploy"},
              method="HEAD")
         return True
     except urllib.error.HTTPError as error:
@@ -140,14 +153,16 @@ def short(version):
 # ---------------------------------------------------------------- commands
 
 def resolve(config, args):
+    if args.deploy_mode == "kube" and args.vm_target != "auto":
+        raise ReleaseError("With deploy_mode kube the scheduler picks the node: vm_target must be auto.")
     owner, resolved, missing = config["owner"], {}, []
-    for component, version in load_steps(config, args.release):
+    for component, version in select(config, args.package, args.ui, args.service):
         if version == "skip":
-            print(f"{component}: skip")
+            print(f"{component}: skip (release/ plan file)")
             continue
         info = config["components"][component]
         if version == "latest":
-            sha, source = latest_commit(owner, info["repo"], args.branch), f"latest on {args.branch}"
+            sha, source = latest_commit(owner, info["repo"], args.ref), f"latest of {args.ref}"
         else:
             sha, source = version, "pinned"
         exists = image_exists(owner, info["repo"], sha)
@@ -167,31 +182,28 @@ def resolve(config, args):
 
 def plan(config, args):
     owner, resolved = config["owner"], json.loads(args.resolved)
-    print(f"Release: {args.release}")
+    target = "k3s" if args.deploy_mode == "kube" else f"Docker, vm_target {args.vm_target}"
+    print(f"Deploying to {target}:")
     to_deploy, missing = [], []
-    for number, (component, version) in enumerate(load_steps(config, args.release), 1):
-        if version == "skip":
-            print(f"  {number}. {component:<16} skip")
-            continue
-        info = config["components"][component]
-        sha = resolved.get(component, "")
-        if not (SHA.fullmatch(sha) or SEMVER.fullmatch(sha)):
+    for number, (component, version) in enumerate(resolved.items(), 1):
+        if component not in config["components"] or not (SHA.fullmatch(version) or SEMVER.fullmatch(version)):
             raise ReleaseError(f"No version was resolved for {component}. Run the workflow again.")
+        info = config["components"][component]
         image = f"ghcr.io/{owner}/{info['repo']}"
-        current = running_image(info["deployment"])
-        tag = current[len(image) + 1:] if current.startswith(image + ":") else current
-        if not image_exists(owner, info["repo"], sha):
-            status = "IMAGE MISSING"
+        if not image_exists(owner, info["repo"], version):
             missing.append(component)
-        elif not current:
-            status = "new"
-        elif current == f"{image}:{sha}":
-            status = "same version, redeploy"
+            print(f"  {number}. {component:<16} {short(version):<8} IMAGE MISSING")
+            continue
+        if args.deploy_mode == "kube":
+            current = running_image(info["deployment"])
+            tag = current[len(image) + 1:] if current.startswith(image + ":") else current
+            status = "new" if not current else (
+                "same version, redeploy" if current == f"{image}:{version}" else "update")
+            print(f"  {number}. {component:<16} now {short(tag) if tag else 'not deployed':<12} -> "
+                  f"{short(version):<8} {status}")
         else:
-            status = "update"
-        shown = short(tag) if tag else "not deployed"
-        print(f"  {number}. {component:<16} now {shown:<12} -> {short(sha):<8} {status}")
-        to_deploy.append(f"{component} {info['playbook']} {sha}")
+            print(f"  {number}. {component:<16} -> {short(version)}")
+        to_deploy.append(f"{component} {info['playbook']} {version}")
     if missing:
         raise ReleaseError(f"No image in the registry for: {', '.join(missing)}. Nothing was deployed.")
     print(f"{len(to_deploy)} step(s) to deploy.")
@@ -203,11 +215,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("resolve")
-    p.add_argument("--release", required=True)
-    p.add_argument("--branch", required=True)
+    for choice in ("--package", "--ui", "--service"):
+        p.add_argument(choice, default="none")
+    p.add_argument("--ref", default="dev")
+    p.add_argument("--deploy-mode", choices=["kube", "normal"], default="kube")
+    p.add_argument("--vm-target", default="auto")
     p = commands.add_parser("plan")
-    p.add_argument("--release", required=True)
-    p.add_argument("--resolved", required=True, help="JSON {component: sha} from resolve")
+    p.add_argument("--resolved", required=True, help="JSON {component: version} from resolve")
+    p.add_argument("--deploy-mode", choices=["kube", "normal"], default="kube")
+    p.add_argument("--vm-target", default="auto")
     p.add_argument("--steps-file")
     args = parser.parse_args(argv)
     try:

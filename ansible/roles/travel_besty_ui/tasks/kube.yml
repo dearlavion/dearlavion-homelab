@@ -12,8 +12,8 @@
   ansible.builtin.assert:
     that: item.stdout | length > 0
     fail_msg: >-
-      ERROR: no "{{ item.item }}" service in the cluster. Run homelab-services (auth-service, then
-      store-service) with deploy_mode=kube first.
+      ERROR: no "{{ item.item }}" service in the cluster. Run homelab-deploy (service=all)
+      with deploy_mode=kube first.
     quiet: true
   loop: "{{ travel_besty_ui_kube_backends.results }}"
   loop_control:

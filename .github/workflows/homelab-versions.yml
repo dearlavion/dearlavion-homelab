@@ -7,7 +7,7 @@ name: homelab-versions
 on:
   workflow_dispatch:
   workflow_run:
-    workflows: [homelab-release, homelab-services, homelab-frontend]
+    workflows: [homelab-deploy]
     types: [completed]
 
 permissions:

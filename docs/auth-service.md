@@ -1,6 +1,6 @@
 # Auth service → k8s-w1 (Docker)
 
-Workflow: **Actions → homelab-services → Run workflow → service `auth-service`**
+Workflow: **Actions → homelab-deploy → Run workflow → `service` = `security`** ([deploy.md](deploy.md))
 
 ```
 GitHub secrets ─► workflow step env ─► docker run toolbox (on vm-runner) ─► ansible services.yml
@@ -13,8 +13,7 @@ Nothing is installed or scripted on vm-runner: it only runs the toolbox containe
 The image (tag `:homelab`) is built from `dearlavion-spring-authentication-service`, either by this
 workflow or by that repo's own workflow.
 
-**homelab-services builds the image first by default** (`build` on, from `source_ref`, default
-`main`), then deploys it. Turn `build` off to redeploy the image already in the registry. Setup:
+**homelab-deploy builds the image first if it is missing** (from `source_ref`, default `dev`). Setup:
 [ci-setup.md](ci-setup.md#building-service-images).
 
 You can also build and deploy from the service repo: in `dearlavion-spring-authentication-service`, **Actions → Homelab DEV →
