@@ -1,0 +1,326 @@
+# homelab-deploy-apps.yml
+# Deploys the apps, as a package (backend + UI), UIs only or services only: takes the commit of
+# source_ref, builds any image that is missing, gives each new image a build number (1.1.0, 1.2.0,
+# ...), then deploys one app at a time in the order given in release/. Last, whether it passed or
+# failed, shows what is deployed on the run's Summary page, unless "Include versions" is off
+# (docs/deploy.md).
+# Manual: Actions -> homelab-deploy-apps -> Run workflow. App repos' "Homelab DEV" also start it.
+# With package, ui and service all on none it deploys nothing; it only shows the versions.
+name: homelab-deploy-apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_versions:
+        description: "Include versions"
+        type: boolean
+        default: true
+      package:
+        description: "Deploy as package"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - security
+          - travelbesty
+          - all
+      ui:
+        description: "Deploy UI only"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - security
+          - travelbesty
+          - all
+      service:
+        description: "Deploy service only"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - security
+          - travelbesty
+          - all
+      source_ref:
+        description: "source_ref: branch, tag or commit of the app repos"
+        required: true
+        type: string
+        default: dev
+      deploy_mode:
+        description: "deploy_mode"
+        required: true
+        type: choice
+        default: kube
+        options:
+          - kube
+          - normal
+      vm_target:
+        description: "vm_target (kube needs auto)"
+        required: true
+        type: choice
+        default: auto
+        options:
+          - auto
+          - k8s-w1
+          - k8s-w2
+
+permissions:
+  contents: read
+  packages: write
+
+# One homelab deploy at a time across ALL homelab-* workflows
+concurrency:
+  group: homelab-deploy
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/dearlavion/dearlavion-homelab-toolbox
+
+jobs:
+  # 1. which commit of each app, and which images are missing
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      resolved: ${{ steps.resolve.outputs.resolved }}
+      missing: ${{ steps.resolve.outputs.missing }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Commit of each chosen app
+        id: resolve
+        env:
+          PACKAGE: ${{ inputs.package }}
+          UI: ${{ inputs.ui }}
+          SERVICE: ${{ inputs.service }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          DEPLOY_MODE: ${{ inputs.deploy_mode }}
+          VM_TARGET: ${{ inputs.vm_target }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ vars.GHCR_USER }}
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
+          python3 ci/release.py resolve --package "$PACKAGE" --ui "$UI" --service "$SERVICE" \
+            --ref "$SOURCE_REF" --deploy-mode "$DEPLOY_MODE" --vm-target "$VM_TARGET"
+
+  # 2. build only what is not in the registry yet
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.missing != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.missing) }}
+    name: build ${{ matrix.component }}
+    steps:
+      - name: Checkout the app repo
+        uses: actions/checkout@v4
+        with:
+          repository: dearlavion/${{ matrix.repo }}
+          ref: ${{ matrix.sha }}
+          token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Only the :<sha> tag: :homelab stays as it is, so nothing running changes
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: ${{ matrix.build_args }}
+          push: true
+          tags: ghcr.io/dearlavion/${{ matrix.repo }}:${{ matrix.sha }}
+          cache-from: type=gha,scope=${{ matrix.repo }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.repo }}
+
+  # 3. a build number for every new image (a second tag, nothing is rebuilt)
+  number:
+    needs: [resolve, build]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success'
+      && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      resolved: ${{ steps.number.outputs.resolved }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Give each image its build number
+        id: number
+        env:
+          RESOLVED: ${{ needs.resolve.outputs.resolved }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
+          if [ "$RESOLVED" = "{}" ]; then echo "resolved={}" >> "$GITHUB_OUTPUT"; exit 0; fi
+          python3 ci/buildnumber.py assign --resolved "$RESOLVED"
+
+  # no "needs": the versions report uses it even when an earlier job failed
+  build-toolbox:
+    uses: ./.github/workflows/build-toolbox.yml
+    permissions:
+      contents: read
+      packages: write
+
+  # 4. deploy on vm-runner, one app at a time
+  deploy:
+    needs: [number, build-toolbox]
+    # number only succeeds after a successful (or unneeded) build; {} = nothing to deploy
+    if: >-
+      !cancelled() && needs.number.result == 'success' && needs.build-toolbox.result == 'success'
+      && needs.number.outputs.resolved != '{}'
+    runs-on: [self-hosted, proxmox-deploy]
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TOOLBOX_TAG: ${{ needs.build-toolbox.outputs.tag }}
+    outputs:
+      failed: ${{ steps.summary.outputs.failed }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Pull toolbox image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE:$TOOLBOX_TAG"
+
+      - name: Deploy (${{ inputs.deploy_mode }})
+        shell: bash   # pipefail, so a failure is not hidden by tee
+        env:
+          STATE_DIR: /var/lib/homelab-state
+          DEPLOY_MODE: ${{ inputs.deploy_mode }}
+          VM_TARGET: ${{ inputs.vm_target }}
+          RESOLVED: ${{ needs.number.outputs.resolved }}
+          TF_VAR_net_prefix: ${{ vars.NET_PREFIX }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Secrets: passed through by NAME below, never written into the script
+          AUTH_MONGODB_URI: ${{ secrets.AUTH_MONGODB_URI }}
+          AUTH_JWT_SECRET: ${{ secrets.AUTH_JWT_SECRET }}
+          AUTH_SERVICE_KEY: ${{ secrets.AUTH_SERVICE_KEY }}
+          AUTH_PROVISION_SECRET: ${{ secrets.AUTH_PROVISION_SECRET }}
+          AUTH_SMTP_USERNAME: ${{ secrets.AUTH_SMTP_USERNAME }}
+          AUTH_SMTP_PASSWORD: ${{ secrets.AUTH_SMTP_PASSWORD }}
+          STORE_MONGODB_URI: ${{ secrets.STORE_MONGODB_URI }}
+          STORE_INTERNAL_API_KEY: ${{ secrets.STORE_INTERNAL_API_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ vars.GHCR_USER }}
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE":/work \
+            -v "$STATE_DIR":/state \
+            -v "$HOME/.ssh":/ssh-ro:ro \
+            -e RESOLVED -e DEPLOY_MODE -e VM_TARGET -e TF_VAR_net_prefix \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e GITHUB_TOKEN -e GITHUB_ACTOR \
+            -e AUTH_MONGODB_URI -e AUTH_JWT_SECRET -e AUTH_SERVICE_KEY \
+            -e AUTH_PROVISION_SECRET -e GHCR_TOKEN -e GHCR_USER \
+            -e AUTH_SMTP_USERNAME -e AUTH_SMTP_PASSWORD \
+            -e STORE_MONGODB_URI -e STORE_INTERNAL_API_KEY \
+            "$IMAGE:$TOOLBOX_TAG" \
+            bash /work/ci/release.sh 2>&1 | tee "$RUNNER_TEMP/release.log"
+
+      - name: Summary
+        id: summary
+        if: always()
+        run: |
+          if [ -f .deploy-result ]; then echo "failed=$(cat .deploy-result)" >> "$GITHUB_OUTPUT"; fi
+          if [ -f "$RUNNER_TEMP/release.log" ]; then
+            { echo '```'; sed -n '/^Deploying /,/step(s) to deploy/p' "$RUNNER_TEMP/release.log"
+              grep -E '^(ERROR|Finished\.|Deployed before)' "$RUNNER_TEMP/release.log" || true
+              echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Clean up old toolbox images
+        if: always()
+        run: docker image prune -af --filter "until=72h" || true
+
+  # ----------------------------
+  # 5. Always last, pass or fail: what is deployed in k3s now, and what failed (reads only)
+  # ----------------------------
+  versions:
+    needs: [resolve, build, number, build-toolbox, deploy]
+    if: "!cancelled() && inputs.include_versions && needs.build-toolbox.result == 'success'"
+    continue-on-error: true   # a report that cannot be made must not turn a good deploy red
+    runs-on: [self-hosted, proxmox-deploy]
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TOOLBOX_TAG: ${{ needs.build-toolbox.outputs.tag }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Pull toolbox image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE:$TOOLBOX_TAG"
+
+      - name: Result of this run
+        env:
+          DEPLOY: ${{ needs.deploy.result }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+        run: |
+          if [ "$FAILED" = true ]; then
+            result="❌ Deployment failed. The tables show what is running and what failed."
+          elif [ "$DEPLOY" = success ]; then
+            result="✅ Deployment succeeded."
+          else
+            result="Nothing was deployed."
+          fi
+          echo "### $result" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show what is deployed
+        env:
+          TF_VAR_net_prefix: ${{ vars.NET_PREFIX }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ vars.GHCR_USER }}
+          # what this run tried, for the "Failed deployments" table
+          RUN_PLANNED: ${{ needs.number.outputs.resolved || needs.resolve.outputs.resolved }}
+          RUN_RESOLVE: ${{ needs.resolve.result }}
+          RUN_BUILD: ${{ needs.build.result }}
+          RUN_NUMBER: ${{ needs.number.result }}
+          RUN_DEPLOY: ${{ needs.deploy.result }}
+          RUN_REPORT: ${{ needs.deploy.outputs.failed }}
+        shell: bash
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE":/work:ro \
+            -v "$HOME/.ssh":/ssh-ro:ro \
+            -e TF_VAR_net_prefix -e SOURCE_REPO_TOKEN -e GITHUB_TOKEN -e GITHUB_ACTOR \
+            -e GHCR_TOKEN -e GHCR_USER -e PYTHONDONTWRITEBYTECODE=1 \
+            -e RUN_PLANNED -e RUN_RESOLVE -e RUN_BUILD -e RUN_NUMBER -e RUN_DEPLOY -e RUN_REPORT \
+            "$IMAGE:$TOOLBOX_TAG" \
+            bash -c 'mkdir -p ~/.ssh && cp /ssh-ro/id_ed25519 ~/.ssh/ && chmod 600 ~/.ssh/id_ed25519 &&
+                     python3 /work/ci/versions.py --branch dev --out /tmp/versions.md >&2 && cat /tmp/versions.md' \
+            > "$RUNNER_TEMP/versions.md"
+          cat "$RUNNER_TEMP/versions.md" >> "$GITHUB_STEP_SUMMARY"
