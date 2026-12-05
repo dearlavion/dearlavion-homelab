@@ -1,8 +1,9 @@
 # Travel Besty release: deployed top to bottom (backend first). Needs auth-service already running.
-# version: a full commit SHA (written by homelab-release mode=prepare)
-#          unset = not filled in yet     skip = leave this component alone, prepare keeps it
+# version: latest = newest commit on dev (built if needed)
+#          skip   = do not deploy this one
+#          "<40-character commit SHA>" = pin it, e.g. to roll back
 steps:
   - component: store-service
-    version: unset
+    version: latest
   - component: travel-besty-ui
-    version: unset
+    version: latest

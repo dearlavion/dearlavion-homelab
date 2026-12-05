@@ -1,8 +1,9 @@
 # Security release: deployed top to bottom (backend first). See docs/release.md.
-# version: a full commit SHA (written by homelab-release mode=prepare)
-#          unset = not filled in yet     skip = leave this component alone, prepare keeps it
+# version: latest = newest commit on dev (built if needed)
+#          skip   = do not deploy this one
+#          "<40-character commit SHA>" = pin it, e.g. to roll back
 steps:
   - component: auth-service
-    version: unset
+    version: latest
   - component: security-ui
-    version: unset
+    version: latest

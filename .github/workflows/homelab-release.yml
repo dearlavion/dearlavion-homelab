@@ -1,17 +1,14 @@
 # homelab-release.yml
-# Planned releases to k3s: several components, pinned to commit SHAs, deployed in order.
-# Plans live in release/ (docs/release.md).
-#   prepare  look up the latest commit of each app repo, build any missing image, open a pull request
-#   plan     preview: what runs now -> what the plan says. Changes nothing.
-#   deploy   preview, then deploy what differs, one component at a time (confirm = deploy)
-# Manual only: Actions -> homelab-release -> Run workflow.
+# One-click release to k3s: take the latest dev commit of each app, build any image that is missing,
+# then deploy one app at a time in the order given in release/ (docs/release.md).
+# Manual only: Actions -> homelab-release -> Run workflow -> pick a release.
 name: homelab-release
 
 on:
   workflow_dispatch:
     inputs:
       release:
-        description: "What to release (all = security, then travelbesty)"
+        description: "What to deploy (all = security, then travelbesty)"
         required: true
         type: choice
         default: none
@@ -20,71 +17,23 @@ on:
           - security       # auth-service, then security-ui
           - travelbesty    # store-service, then travel-besty-ui
           - all
-      mode:
-        description: "plan = preview | prepare = fill in versions (pull request) | deploy"
-        required: true
-        type: choice
-        default: plan
-        options:
-          - plan
-          - prepare
-          - deploy
-      source_branch:
-        description: "prepare only: branch of the app repos to take the latest commit from"
-        required: true
-        type: string
-        default: dev
-      build_missing:
-        description: "prepare only: build images that do not exist yet (does not deploy or move :homelab)"
-        required: true
-        type: boolean
-        default: true
-      redeploy_unchanged:
-        description: "plan/deploy: also redeploy components already on the planned version"
-        required: true
-        type: boolean
-        default: false
-      confirm:
-        description: "deploy only: type the word deploy"
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
   packages: write
 
-# plan and deploy share the lock of all homelab-* workflows; prepare does not touch the homelab
+# One homelab deploy at a time across ALL homelab-* workflows
 concurrency:
-  group: ${{ inputs.mode == 'prepare' && 'homelab-release-prepare' || 'homelab-deploy' }}
+  group: homelab-deploy
   cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/dearlavion/dearlavion-homelab-toolbox
+  SOURCE_BRANCH: dev      # branch of the app repos that gets released
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check the choices
-        env:
-          RELEASE: ${{ inputs.release }}
-          MODE: ${{ inputs.mode }}
-          CONFIRM: ${{ inputs.confirm }}
-        run: |
-          if [ "$RELEASE" = none ]; then
-            echo "::error::Choose a release (security, travelbesty or all). Nothing was changed."; exit 1
-          fi
-          if [ "$MODE" = deploy ] && [ "$CONFIRM" != deploy ]; then
-            echo "::error::Type 'deploy' in the confirm field. Nothing was changed."; exit 1
-          fi
-
-  # ----------------------------
-  # prepare: 1. latest commits  2. build what is missing  3. pull request
-  # ----------------------------
+  # 1. which commit of each app, and which images are missing
   resolve:
-    needs: check
-    if: inputs.mode == 'prepare'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -99,18 +48,21 @@ jobs:
         id: resolve
         env:
           RELEASE: ${{ inputs.release }}
-          BRANCH: ${{ inputs.source_branch }}
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           GHCR_USER: ${{ vars.GHCR_USER }}
         run: |
+          if [ "$RELEASE" = none ]; then
+            echo "::error::Choose a release (security, travelbesty or all). Nothing was changed."; exit 1
+          fi
           python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
-          python3 ci/release.py resolve --release "$RELEASE" --branch "$BRANCH"
+          python3 ci/release.py resolve --release "$RELEASE" --branch "$SOURCE_BRANCH"
 
+  # 2. build only what is not in the registry yet
   build:
     needs: resolve
-    if: inputs.build_missing && needs.resolve.outputs.missing != '[]'
+    if: needs.resolve.outputs.missing != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -151,66 +103,20 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.repo }}
           cache-to: type=gha,mode=max,scope=${{ matrix.repo }}
 
-  pull-request:
-    needs: [resolve, build]
-    if: >-
-      !cancelled() && needs.resolve.result == 'success'
-      && (needs.build.result == 'success' || needs.build.result == 'skipped')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Write the versions into the plan files
-        env:
-          RELEASE: ${{ inputs.release }}
-          RESOLVED: ${{ needs.resolve.outputs.resolved }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          GHCR_USER: ${{ vars.GHCR_USER }}
-        run: |
-          python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
-          python3 ci/release.py write --release "$RELEASE" --resolved "$RESOLVED" --report "$RUNNER_TEMP/report.md"
-          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Open a pull request
-        env:
-          RELEASE: ${{ inputs.release }}
-          BASE: ${{ github.ref_name }}
-          BRANCH: release/${{ inputs.release }}-${{ github.run_number }}-${{ github.run_attempt }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if git diff --quiet -- release/; then
-            echo "The plan files already have the latest versions. No pull request." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$BRANCH"
-          git add release/
-          git commit -m "release: update $RELEASE versions"
-          git push origin "$BRANCH"
-          if ! gh pr create --base "$BASE" --head "$BRANCH" --title "Release plan: $RELEASE" --body-file "$RUNNER_TEMP/report.md"; then
-            echo "::warning::Could not open the pull request (docs/release.md, one-time setup). Open it by hand:"
-            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH?expand=1" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-
-  # ----------------------------
-  # plan / deploy: on vm-runner, with the toolbox
-  # ----------------------------
   build-toolbox:
-    needs: check
-    if: inputs.mode != 'prepare'
+    needs: resolve
     uses: ./.github/workflows/build-toolbox.yml
     permissions:
       contents: read
       packages: write
 
-  release:
-    needs: build-toolbox
+  # 3. deploy on vm-runner, one app at a time
+  deploy:
+    needs: [resolve, build, build-toolbox]
+    # build is skipped when every image exists; never deploy after a failed build
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' && needs.build-toolbox.result == 'success'
+      && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: [self-hosted, proxmox-deploy]
     permissions:
       contents: read
@@ -226,14 +132,12 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker pull "$IMAGE:$TOOLBOX_TAG"
 
-      - name: ${{ inputs.mode }} ${{ inputs.release }}
+      - name: Deploy ${{ inputs.release }}
         shell: bash   # pipefail, so a failure is not hidden by tee
         env:
           STATE_DIR: /var/lib/homelab-state
           RELEASE: ${{ inputs.release }}
-          MODE: ${{ inputs.mode }}
-          CONFIRM: ${{ inputs.confirm }}
-          REDEPLOY_UNCHANGED: ${{ inputs.redeploy_unchanged }}
+          RESOLVED: ${{ needs.resolve.outputs.resolved }}
           TF_VAR_net_prefix: ${{ vars.NET_PREFIX }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Secrets: passed through by NAME below, never written into the script
@@ -252,7 +156,7 @@ jobs:
             -v "$GITHUB_WORKSPACE":/work \
             -v "$STATE_DIR":/state \
             -v "$HOME/.ssh":/ssh-ro:ro \
-            -e RELEASE -e MODE -e CONFIRM -e REDEPLOY_UNCHANGED -e TF_VAR_net_prefix \
+            -e RELEASE -e RESOLVED -e TF_VAR_net_prefix \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e GITHUB_TOKEN -e GITHUB_ACTOR \
             -e AUTH_MONGODB_URI -e AUTH_JWT_SECRET -e AUTH_SERVICE_KEY \
@@ -267,7 +171,7 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/release.log" ]; then
             { echo '```'; sed -n '/^Release: /,/step(s) to deploy/p' "$RUNNER_TEMP/release.log"
-              grep -E '^(ERROR|Release .* finished|Deployed before|Plan only)' "$RUNNER_TEMP/release.log" || true
+              grep -E '^(ERROR|Release .* finished|Deployed before)' "$RUNNER_TEMP/release.log" || true
               echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 

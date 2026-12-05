@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# homelab-release, modes plan and deploy. Runs INSIDE the toolbox container on vm-runner
-# (same mounts as ci/run.sh). Needs RELEASE and MODE; the app secrets for mode=deploy.
+# homelab-release, deploy step. Runs INSIDE the toolbox container on vm-runner
+# (same mounts as ci/run.sh). Needs RELEASE, RESOLVED (from release.py resolve) and the app secrets.
 set -euo pipefail
 
 RELEASE="${RELEASE:?}"
-MODE="${MODE:-plan}"
-case "$MODE" in plan|deploy) ;; *) echo "Unknown MODE '$MODE'" >&2; exit 1 ;; esac
-if [ "$MODE" = deploy ] && [ "${CONFIRM:-}" != deploy ]; then
-  echo "ERROR: type 'deploy' in the confirm field to deploy. Nothing was changed." >&2
-  exit 1
-fi
+RESOLVED="${RESOLVED:?}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 # Hand files back to the runner user on exit (see ci/run.sh)
@@ -20,16 +15,9 @@ mkdir -p ~/.ssh && chmod 700 ~/.ssh
 cp /ssh-ro/id_ed25519 /ssh-ro/id_ed25519.pub ~/.ssh/
 chmod 600 ~/.ssh/id_ed25519
 
-# Preview. Also the preflight: every image must exist before anything is deployed.
+# Preflight: show what will change; every image must exist before anything is deployed.
 steps_file="$(mktemp)"
-extra=()
-if [ "${REDEPLOY_UNCHANGED:-false}" = true ]; then extra+=(--redeploy-unchanged); fi
-python3 "$HERE/release.py" plan --release "$RELEASE" --steps-file "$steps_file" ${extra[@]+"${extra[@]}"}
-
-if [ "$MODE" = plan ]; then
-  echo "Plan only: nothing was deployed."
-  exit 0
-fi
+python3 "$HERE/release.py" plan --release "$RELEASE" --resolved "$RESOLVED" --steps-file "$steps_file"
 
 # Deploy in plan order. Each playbook waits for the rollout (and health, for the services),
 # so the next step starts only after this one is up.
@@ -47,10 +35,10 @@ for step in ${steps[@]+"${steps[@]}"}; do
     echo >&2
     echo "ERROR: $component failed. Later steps were NOT run." >&2
     echo "Deployed before it (still running the new version): ${done_list[*]:-none}" >&2
-    echo "To roll back, revert the versions in release/ and run deploy again." >&2
+    echo "To roll back, put the earlier commit SHA in release/ and run again (docs/release.md)." >&2
     exit 1
   fi
   done_list+=("$component")
 done
 echo
-echo "Release '$RELEASE' finished. Deployed: ${done_list[*]:-nothing to change}"
+echo "Release '$RELEASE' finished. Deployed: ${done_list[*]:-nothing (all skipped)}"
