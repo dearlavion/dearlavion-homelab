@@ -10,6 +10,11 @@ release/components.yml. An image that already has a version keeps it.
 
 Run only from homelab-* workflows that share a concurrency group, so two runs cannot pick the same
 number. Needs GITHUB_TOKEN with packages: write.
+
+Each numbered commit also gets a commit status "homelab/build" with the number, so it shows next to
+the commit in the app repo's commit list. That needs COMMIT_STATUS_TOKEN (the workflow passes the secret
+DEARLAVION_PAT, or SOURCE_REPO_TOKEN) with write access to commit statuses on the app repos; without
+it a warning is printed and nothing else changes.
 """
 import argparse
 import base64
@@ -136,6 +141,30 @@ def assign(config, component, ref):
     return version
 
 
+def mark_commit(config, component, sha, version):
+    """Shows the build number next to the commit in the app repo (a commit status)."""
+    token = os.environ.get("COMMIT_STATUS_TOKEN")
+    if not token:
+        print(f"::warning::{component}: no DEARLAVION_PAT (or SOURCE_REPO_TOKEN) secret in the homelab repo, "
+              f"so build {version} is not shown on the commit.")
+        return
+    repo = config["components"][component]["repo"]
+    run = "{}/{}/actions/runs/{}".format(os.environ.get("GITHUB_SERVER_URL", "https://github.com"),
+                                        os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_RUN_ID", ""))
+    body = json.dumps({"state": "success", "context": "homelab/build", "description": f"Build {version}",
+                       "target_url": run}).encode()
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{config['owner']}/{repo}/statuses/{sha}", data=body, method="POST",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json", "User-Agent": "homelab-deploy"})
+    try:
+        urllib.request.urlopen(request, timeout=30).read()
+        print(f"{component}: build {version} shown on commit {r.short(sha)}")
+    except (urllib.error.URLError, OSError) as error:
+        print(f"::warning::{component}: could not show build {version} on commit {r.short(sha)} ({error}). "
+              "DEARLAVION_PAT needs write access to commit statuses on the app repo.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -153,6 +182,9 @@ def main(argv=None):
     except r.ReleaseError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
+    for component, ref in wanted.items():
+        if r.SHA.fullmatch(ref):
+            mark_commit(config, component, ref, versions[component])
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             out.write(f"resolved={json.dumps(versions)}\n")

@@ -200,6 +200,8 @@ jobs:
         env:
           RESOLVED: ${{ needs.resolve.outputs.resolved }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # writes the build number on the commit in the app repo (commit status)
+          COMMIT_STATUS_TOKEN: ${{ secrets.DEARLAVION_PAT || secrets.SOURCE_REPO_TOKEN }}
         run: |
           python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
           if [ "$RESOLVED" = "{}" ]; then echo "resolved={}" >> "$GITHUB_OUTPUT"; exit 0; fi

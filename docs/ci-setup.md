@@ -27,9 +27,15 @@ that commit, so nothing is built twice.
 
 One-time setup:
 
-1. If the service repos are private: homelab repo secret `SOURCE_REPO_TOKEN`, a fine-grained token
-   for `dearlavion-spring-authentication-service`, `dearlavion-spring-store-engine-service`,
-   `dearlavion-security-ui` and `dearlavion-travel-besty-ui` with **Contents: Read-only**. Without it the checkout fails with "Repository not found".
+1. Homelab repo secret `SOURCE_REPO_TOKEN`, a fine-grained token for
+   `dearlavion-spring-authentication-service`, `dearlavion-spring-store-engine-service`,
+   `dearlavion-security-ui` and `dearlavion-travel-besty-ui` with **Contents: Read-only** (needed if the
+   repos are private; without it the checkout fails with "Repository not found").
+   The build number shown next to each commit ([deploy.md](deploy.md#build-numbers)) is posted with
+   the secret **`DEARLAVION_PAT`** (the token your old `dev.yml` workflows use; add the same value to
+   this repo, or make it an organization secret). It needs the classic `repo` scope, or fine-grained
+   **Commit statuses: Read and write** on the four app repos. `SOURCE_REPO_TOKEN` is used instead if
+   `DEARLAVION_PAT` is missing. Without either, a warning is printed and the deploy is unaffected.
 2. For each image package that **already exists** (GitHub → Packages → the package → **Package
    settings → Manage Actions access**): add `dearlavion-homelab` with the **Write** role. Without it
    the push is refused (`403` / `permission_denied`).

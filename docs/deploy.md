@@ -95,6 +95,12 @@ The apps listed come from `release/components.yml`.
 Each app has its own number, `major.minor.0`, starting at **1.1.0**. It is a second tag on the image
 (`:1.1.0` next to `:<commit>`), added without rebuilding.
 
+The number is also shown on the commit in the app repo: a commit status `homelab/build` ("Build 1.2.0"),
+which appears as a ✓ next to the commit in its commit list, with the number when you click it. Only
+commits numbered from now on get one. It needs the secret `DEARLAVION_PAT` in this repo, with access to
+commit statuses on the app repos ([ci-setup.md](ci-setup.md)); without it the run prints a warning and
+nothing else changes.
+
 | Situation | Number |
 |---|---|
 | A new image of the app | previous minor + 1 (`1.1.0` → `1.2.0` → … → `1.10.0`) |
