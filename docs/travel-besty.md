@@ -68,11 +68,25 @@ once and expires after 15 minutes; the new password needs 8+ characters. It need
 An admin can also set a new password in **Admin → Users**. Logins last 24 hours by default, then the user
 logs in again. A password reset does not end logins that were already issued.
 
+## Master data (the survey's option lists)
+
+Destinations, seasons, activities and the other lists are part of the store engine (`/api/store/destinations`,
+`/api/store/collections`, ...), stored in the same database as the products. There is no separate service.
+
+A new database has no values, so the survey would show no options. For the first deploy set
+`store_service_master_data_seed_when_empty: "true"` (or pass `MASTER_DATA_SEED_WHEN_EMPTY` through
+`store_service_extra_env`). At startup it fills each list that has **no values yet**; a list that already has
+values is never changed. The service also adds its list registry (`master_collections`) and a unique
+index on each list's `value` to the database on every start. All master data collections are prefixed
+`master_` (`master_destinations`, `master_seasons`, ...).
+
+Lists are edited in **Admin → Master data** and need the same permissions as other admin pages. The
+UI image must be built from a version whose `homelab` configuration points `masterDataUrl` at `/api/store`.
+
 ## Not deployed yet
 
 | Missing service | Effect |
 |---|---|
-| Master data | The option lists (destinations, seasons, activities ...) load from it. Expect the survey, kit builder and admin Master Data page to have no options. |
 | Payment | Submitting and reviewing payment proof does not work. |
 | Media | Admin photo uploads do not work. |
 | Notification | "Email my kit" uses `mailto:`; no newsletter email is sent. |

@@ -34,6 +34,11 @@ store_service_admin_usernames: ""
 # Browsers reach this service through the UI's nginx, which is same-origin, so CORS is not used.
 store_service_frontend_origin: "https://travelbesty.store"
 store_service_catalog_cache_enabled: "true"
+# Master data (destinations, seasons, activities ... the lists behind the survey) lives in this
+# service's database. "true" fills any list that has NO values yet, once, at startup; a list that
+# already has values is never touched. Set it for the first deploy against a new database, then it can
+# stay on or go back to "false".
+store_service_master_data_seed_when_empty: "false"
 store_service_extra_env: {}                # any other env var from the service README
 
 # ---- Secrets: read from the CI container's environment (GitHub Actions secrets) ----
@@ -67,5 +72,6 @@ store_service_env:
   ADMIN_USERNAMES: "{{ store_service_admin_usernames }}"
   FRONTEND_ORIGIN: "{{ store_service_frontend_origin }}"
   CATALOG_CACHE_ENABLED: "{{ store_service_catalog_cache_enabled }}"
+  MASTER_DATA_SEED_WHEN_EMPTY: "{{ store_service_master_data_seed_when_empty }}"
   INTERNAL_API_KEY: "{{ store_service_internal_api_key | trim }}"
   JAVA_TOOL_OPTIONS: "{{ store_service_java_tool_options | trim }}"
