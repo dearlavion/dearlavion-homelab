@@ -1,0 +1,7 @@
+---
+# Stops k3s and removes it and its data (the whole cluster) from the control plane.
+# Does nothing if it is not installed.
+- name: Uninstall k3s (server)
+  ansible.builtin.command:
+    cmd: /usr/local/bin/k3s-uninstall.sh
+    removes: /usr/local/bin/k3s-uninstall.sh
