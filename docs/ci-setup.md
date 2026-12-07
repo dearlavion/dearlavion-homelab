@@ -232,7 +232,7 @@ cloud-init snippet, template, API token) and stops with the list of what is miss
 
 ### Build key
 
-The infrastructure and Kubernetes workflows need the same key. Add the repository secret **`DEARLAVION_BUILD_KEY`** (repo → Settings → Secrets and variables →
+The infrastructure, Kubernetes, tunnel and app deploy workflows need the same key. The app repos' **Homelab DEV** workflows pass it too, so add the same secret to each app repo. Add the repository secret **`DEARLAVION_BUILD_KEY`** (repo → Settings → Secrets and variables →
 Actions). Use a long random value used nowhere else. GitHub has no password field for workflow
 inputs: the value is masked in the log, but it is stored with the run. It guards against accidental
 runs, not against someone who can already push to this repo. **Re-run jobs** on an earlier run

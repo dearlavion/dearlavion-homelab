@@ -11,6 +11,7 @@
 | `source_ref` | branch, tag or commit of the app repos | `dev` |
 | `deploy_mode` | `kube` (k3s), `normal` (Docker on a VM) | `kube` |
 | `vm_target` | `auto`, `k8s-w1`, `k8s-w2` | `auto` |
+| `build_key` | must equal the secret `DEARLAVION_BUILD_KEY` ([ci-setup.md](ci-setup.md#build-key)) | required |
 
 | Choice | `package` | `ui` | `service` |
 |---|---|---|---|
@@ -116,7 +117,9 @@ The earlier number is in the previous run's log (`now ...`). Put `latest` back a
 ## Homelab DEV (from an app repo)
 
 It builds the image, then starts `homelab-deploy-apps` on the `dev` branch of this repo for that app, with
-`source_ref` = the commit it built. It needs the secret `HOMELAB_DISPATCH_TOKEN`.
+`source_ref` = the commit it built. It needs the secrets `HOMELAB_DISPATCH_TOKEN` and `DEARLAVION_BUILD_KEY`
+(the same value as in this repo) in each app repo; without the key it pushes the image and warns instead
+of deploying.
 
 ## One-time setup
 

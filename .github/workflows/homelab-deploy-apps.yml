@@ -6,6 +6,7 @@
 # (docs/deploy.md).
 # Manual: Actions -> homelab-deploy-apps -> Run workflow. App repos' "Homelab DEV" also start it.
 # With package, ui and service all on none it deploys nothing; it only shows the versions.
+# Every run needs the build key (secret DEARLAVION_BUILD_KEY); app repos' "Homelab DEV" pass it.
 name: homelab-deploy-apps
 
 on:
@@ -67,6 +68,10 @@ on:
           - auto
           - k8s-w1
           - k8s-w2
+      build_key:
+        description: "Build Key"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -81,8 +86,28 @@ env:
   IMAGE: ghcr.io/dearlavion/dearlavion-homelab-toolbox
 
 jobs:
+  # 0. nothing runs without the build key (secret DEARLAVION_BUILD_KEY)
+  authorize:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the build key
+        env:
+          EXPECTED: ${{ secrets.DEARLAVION_BUILD_KEY }}
+        run: |
+          # read from the event file, so the typed key is not printed with the step's settings
+          typed="$(jq -r '.inputs.build_key // ""' "$GITHUB_EVENT_PATH")"
+          if [ -n "$typed" ]; then echo "::add-mask::$typed"; fi
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Secret DEARLAVION_BUILD_KEY is not set. Nothing was changed."; exit 1
+          fi
+          if [ "$typed" != "$EXPECTED" ]; then
+            echo "::error::Wrong build key. Nothing was changed."; exit 1
+          fi
+
   # 1. which commit of each app, and which images are missing
   resolve:
+    needs: authorize
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -182,6 +207,7 @@ jobs:
 
   # no "needs": the versions report uses it even when an earlier job failed
   build-toolbox:
+    needs: authorize
     uses: ./.github/workflows/build-toolbox.yml
     permissions:
       contents: read
