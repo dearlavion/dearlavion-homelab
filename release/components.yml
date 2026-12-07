@@ -13,18 +13,22 @@ releases:                  # release name -> plan files, deployed in this order
 components:
   auth-service:
     repo: dearlavion-spring-authentication-service
+    choice: authentication-service   # name in the service / ui dropdowns of homelab-deploy-apps
     playbook: services     # ansible/playbook/<playbook>.yml
     deployment: auth       # Kubernetes Deployment name
   security-ui:
     repo: dearlavion-security-ui
+    choice: security-ui
     playbook: frontend
     deployment: security-ui
   store-service:
     repo: dearlavion-spring-store-engine-service
+    choice: store-engine-service
     playbook: services
     deployment: store-engine
   travel-besty-ui:
     repo: dearlavion-travel-besty-ui
+    choice: travel-besty-ui
     playbook: frontend
     deployment: travel-besty-ui
     build_args: BUILD_CONFIG=homelab

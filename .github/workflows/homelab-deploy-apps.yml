@@ -33,8 +33,8 @@ on:
         default: none
         options:
           - none
-          - security
-          - travelbesty
+          - security-ui
+          - travel-besty-ui
           - all
       service:
         description: "Deploy service only"
@@ -43,8 +43,8 @@ on:
         default: none
         options:
           - none
-          - security
-          - travelbesty
+          - authentication-service
+          - store-engine-service
           - all
       source_ref:
         description: "source_ref: branch, tag or commit of the app repos"

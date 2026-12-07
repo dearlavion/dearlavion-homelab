@@ -1,6 +1,6 @@
 # Security UI → k8s-w1 (Docker)
 
-Workflow: **Actions → homelab-deploy-apps → Run workflow → `ui` = `security`** ([deploy.md](deploy.md)).
+Workflow: **Actions → homelab-deploy-apps → Run workflow → `ui` = `security-ui`** ([deploy.md](deploy.md)).
 A missing image is built first.
 (or build and deploy from the UI repo: in `dearlavion-security-ui`, **Actions → Homelab DEV → Run workflow**, pick
 `vm_target` and `deploy_mode`). Pushing to `dev` does not deploy.

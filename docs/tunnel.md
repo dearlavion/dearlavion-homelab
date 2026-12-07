@@ -115,9 +115,9 @@ The other secrets and variables (`GHCR_TOKEN`, `GHCR_USER`, `AUTH_*`, `NET_PREFI
 
 Commit and push the homelab changes to `dev` first. Then run, one after the other:
 
-1. **homelab-deploy-apps → `service` = `security`**: switches the session cookie to HTTPS-only (`SESSION_COOKIE_SECURE=true`),
+1. **homelab-deploy-apps → `service` = `authentication-service`**: switches the session cookie to HTTPS-only (`SESSION_COOKIE_SECURE=true`),
    adds the UI's `https://` origin, and keeps the `security` tenant.
-2. **homelab-deploy-apps → `ui` = `security`**: installs the hardened nginx config (see below).
+2. **homelab-deploy-apps → `ui` = `security-ui`**: installs the hardened nginx config (see below).
 3. **homelab-cloudflare-tunnel → Apply**: creates the tunnel `homelab`, its route
    `security.travelbesty.store → http://192.168.8.101:30080`, the DNS record (CNAME, proxied), starts the
    `cloudflared` container on `devops` (default), then checks the tunnel is healthy and the public URL answers.

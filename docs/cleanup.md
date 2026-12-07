@@ -31,8 +31,8 @@ are deployed again, in this order:
 
 | Container | Redeploy with |
 |---|---|
-| `auth-service` | `homelab-deploy-apps` → `service` = `security` |
-| `security-ui` | `homelab-deploy-apps` → `ui` = `security` (needs auth-service up) |
+| `auth-service` | `homelab-deploy-apps` → `service` = `authentication-service` |
+| `security-ui` | `homelab-deploy-apps` → `ui` = `security-ui` (needs auth-service up) |
 | `cloudflared` | `homelab-cloudflare-tunnel` → `apply` (public URLs are down until then) |
 
 The images are pulled from the registry again, so the tags you deploy must still be there.

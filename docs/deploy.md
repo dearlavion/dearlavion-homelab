@@ -6,18 +6,22 @@
 |---|---|---|
 | Include versions (`include_versions`) | on, off | on |
 | Deploy as package (`package`) | `none`, `security`, `travelbesty`, `all` | `none` |
-| Deploy UI only (`ui`) | `none`, `security`, `travelbesty`, `all` | `none` |
-| Deploy service only (`service`) | `none`, `security`, `travelbesty`, `all` | `none` |
+| Deploy UI only (`ui`) | `none`, `security-ui`, `travel-besty-ui`, `all` | `none` |
+| Deploy service only (`service`) | `none`, `authentication-service`, `store-engine-service`, `all` | `none` |
 | `source_ref` | branch, tag or commit of the app repos | `dev` |
 | `deploy_mode` | `kube` (k3s), `normal` (Docker on a VM) | `kube` |
 | `vm_target` | `auto`, `k8s-w1`, `k8s-w2` | `auto` |
 | `build_key` | must equal the secret `DEARLAVION_BUILD_KEY` ([ci-setup.md](ci-setup.md#build-key)) | required |
 
-| Choice | `package` | `ui` | `service` |
+| App | Repo | `ui` / `service` choice | `package` |
 |---|---|---|---|
-| `security` | auth-service, security-ui | security-ui | auth-service |
-| `travelbesty` | store-service, travel-besty-ui | travel-besty-ui | store-service |
-| `all` | all four | both UIs | both services |
+| auth-service | [dearlavion-spring-authentication-service](https://github.com/dearlavion/dearlavion-spring-authentication-service) | `service` = `authentication-service` | `security` |
+| security-ui | [dearlavion-security-ui](https://github.com/dearlavion/dearlavion-security-ui) | `ui` = `security-ui` | `security` |
+| store-service | [dearlavion-spring-store-engine-service](https://github.com/dearlavion/dearlavion-spring-store-engine-service) | `service` = `store-engine-service` | `travelbesty` |
+| travel-besty-ui | [dearlavion-travel-besty-ui](https://github.com/dearlavion/dearlavion-travel-besty-ui) | `ui` = `travel-besty-ui` | `travelbesty` |
+
+`all` in `ui` means both UIs, in `service` both services, in `package` all four. A package deploys its
+backend and then its UI.
 
 Choices in several fields add up (an app is deployed once). With `package`, `ui` and `service` all on
 `none` nothing is deployed: with **Include versions** on, the run only shows

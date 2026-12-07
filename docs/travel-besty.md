@@ -28,7 +28,7 @@ must be able to read both new images. `travelbesty` is already in `auth_service_
 ## Deploy, in this order
 
 1. Push the homelab changes to `dev`.
-2. **homelab-deploy-apps → `service` = `security`** (`kube`), if auth is not already running in the cluster.
+2. **homelab-deploy-apps → `service` = `authentication-service`** (`kube`), if auth is not already running in the cluster.
 3. **homelab-deploy-apps → `package` = `travelbesty`** (`kube`, `source_ref` `dev`): builds missing images
    (the UI with the `homelab` configuration), then deploys the store engine and then the UI. Needs the
    one-time setup in [ci-setup.md](ci-setup.md#building-service-images). Each repo's **Homelab DEV**

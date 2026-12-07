@@ -69,14 +69,25 @@ def load_steps(config, release):
     return steps
 
 
+def component_choice(config, choice, playbook, field):
+    """The components for a ui / service choice: `all`, or one app by its dropdown name."""
+    every = [c for c, info in config["components"].items() if info["playbook"] == playbook]
+    if choice == "all":
+        return set(every)
+    names = {config["components"][c].get("choice", c): c for c in every}
+    if choice in names:
+        return {names[choice]}
+    raise ReleaseError(f"'{choice}' is not a valid {field}. Choose one of: none, {', '.join(names)}, all.")
+
+
 def select(config, package, ui, service):
     """The chosen components in deploy order. The three choices add up."""
     chosen = set()
-    for choice, playbook in ((package, None), (ui, "frontend"), (service, "services")):
-        if choice in ("", "none"):
-            continue
-        chosen |= {c for c, _ in load_steps(config, choice)
-                   if playbook is None or config["components"][c]["playbook"] == playbook}
+    if package not in ("", "none"):
+        chosen |= {c for c, _ in load_steps(config, package)}
+    for choice, playbook, field in ((ui, "frontend", "ui"), (service, "services", "service")):
+        if choice not in ("", "none"):
+            chosen |= component_choice(config, choice, playbook, field)
     return [step for step in load_steps(config, "all") if step[0] in chosen]
 
 

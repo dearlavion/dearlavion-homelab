@@ -1,6 +1,6 @@
 # Auth service → k8s-w1 (Docker)
 
-Workflow: **Actions → homelab-deploy-apps → Run workflow → `service` = `security`** ([deploy.md](deploy.md))
+Workflow: **Actions → homelab-deploy-apps → Run workflow → `service` = `authentication-service`** ([deploy.md](deploy.md))
 
 ```
 GitHub secrets ─► workflow step env ─► docker run toolbox (on vm-runner) ─► ansible services.yml
