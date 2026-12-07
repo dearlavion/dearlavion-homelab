@@ -101,6 +101,11 @@ commits numbered from now on get one. It needs the secret `DEARLAVION_PAT` in th
 commit statuses on the app repos ([ci-setup.md](ci-setup.md)); without it the run prints a warning and
 nothing else changes.
 
+After a successful deploy, the `release` job also creates a GitHub Release `v1.2.0` (and its tag) on the
+deployed commit in each app repo. Apps that failed or were not run get none, a pinned number (no commit)
+gets none, and an existing release is left alone. It needs `DEARLAVION_PAT` with Contents write on the
+app repos (classic `repo` scope covers it). Only new deploys get one; old builds are not backfilled.
+
 | Situation | Number |
 |---|---|
 | A new image of the app | previous minor + 1 (`1.1.0` → `1.2.0` → … → `1.10.0`) |

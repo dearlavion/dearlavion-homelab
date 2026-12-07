@@ -290,10 +290,36 @@ jobs:
         run: docker image prune -af --filter "until=72h" || true
 
   # ----------------------------
+  # Tag + GitHub Release v1.2.0 in each app repo, for what was deployed (never fails the run)
+  # ----------------------------
+  release:
+    needs: [resolve, number, deploy]
+    if: "!cancelled() && needs.number.result == 'success' && needs.deploy.result != 'skipped'"
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create releases
+        env:
+          SHAS: ${{ needs.resolve.outputs.resolved }}
+          VERSIONS: ${{ needs.number.outputs.resolved }}
+          FAILED: ${{ needs.deploy.outputs.failed }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          COMMIT_STATUS_TOKEN: ${{ secrets.DEARLAVION_PAT || secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
+          # a failed deploy without a list of failures: nothing is known to be deployed
+          if [ "$DEPLOY_RESULT" != success ] && [ -z "$FAILED" ]; then echo "Deploy failed, no releases."; exit 0; fi
+          python3 ci/buildnumber.py release --shas "$SHAS" --versions "$VERSIONS" --failed "$FAILED"
+
+  # ----------------------------
   # 5. Always last, pass or fail: what is deployed in k3s now, and what failed (reads only)
   # ----------------------------
   versions:
-    needs: [resolve, build, number, build-toolbox, deploy]
+    needs: [resolve, build, number, build-toolbox, deploy, release]
     if: "!cancelled() && inputs.include_versions && needs.build-toolbox.result == 'success'"
     continue-on-error: true   # a report that cannot be made must not turn a good deploy red
     runs-on: [self-hosted, proxmox-deploy]
