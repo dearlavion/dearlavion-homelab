@@ -1,9 +1,10 @@
 # security.travelbesty.store on the internet (Cloudflare Tunnel)
 
-The same tunnel (`deploy_mode=normal`) also serves the public store, `https://travelbesty.store`:
+The same tunnel (Deploy Mode = Docker Image) also serves the public store, `https://travelbesty.store`:
 see [travel-besty.md](travel-besty.md#public-address-httpstravelbestystore) before the first apply.
 
-Workflow: **Actions → homelab-cloudflare-tunnel → Run workflow → `apply` / `status`**
+Workflow: **Actions → homelab-cloudflare-tunnel → Run workflow → Apply / Status** (every run needs the
+[Build Key](ci-setup.md#build-key))
 Playbook: `ansible/playbook/tunnel.yml`, role: `ansible/roles/cloudflared/`
 
 ```
@@ -14,53 +15,57 @@ Browser ──HTTPS──► Cloudflare (DNS + certificate + optional login)
 ```
 
 Nothing is opened on your router. HTTPS is Cloudflare's certificate (automatic and free).
-The diagram shows `deploy_mode=normal`, which serves the live site.
+The diagram shows Deploy Mode = Docker Image, which serves the live site.
 
 ## Moving the connector from k8s-w1 to devops
 Same tunnel and same route, so the two connectors can run side by side while you switch.
 
-1. Run **homelab-cloudflare-tunnel**: `apply`, `normal`, `devops`.
+1. Run **homelab-cloudflare-tunnel**: Apply, Docker Image, Devops VM.
 2. Confirm the new connector registered: `ssh ubuntu@192.168.8.103 'sudo docker logs --tail 30 cloudflared'`
    shows `Registered tunnel connection`. (A passing run is not enough: the old connector also answers.)
 3. Stop the old one: `ssh ubuntu@192.168.8.101 'sudo docker stop cloudflared'`.
-4. Check the site in a private window, and run the workflow with `status`.
+4. Check the site in a private window, and run the workflow with Status.
    To go back: `ssh ubuntu@192.168.8.101 'sudo docker start cloudflared'`.
 5. Once stable: `ssh ubuntu@192.168.8.101 'sudo docker rm cloudflared'`.
 
-Do not run `apply` with `vm_target=k8s-w1` afterwards: it would start the old connector again.
-Rebuilding the `devops` VM removes the connector: run `apply` again.
+Do not run Apply with Target VM = `k8s-w1` afterwards: it would start the old connector again.
+Rebuilding the `devops` VM removes the connector: run Apply again.
 
-## Deploy mode: normal or kube
+## Deploy Mode: Docker Image or Kube node
 
-| Option | Choices | Default |
+| Field | Choices | Default |
 |---|---|---|
-| `deploy_mode` | `normal`, `kube` | `normal` |
-| `vm_target` | `auto`, `devops`, `k8s-w1`, `k8s-w2` | `auto` (= `devops` in `normal` mode) |
+| Action | `None`, `Apply`, `Status` | `None` |
+| Deploy Mode | `Docker Image`, `Kube node` | `Docker Image` |
+| Target VM | `Devops VM`, `k8s-w1`, `k8s-w2` | `Devops VM` |
+| Build Key | must equal the secret `DEARLAVION_BUILD_KEY` | |
 
-| | `normal` | `kube` |
+Target VM only matters for Docker Image; with Kube node the scheduler picks the node and the field is ignored.
+
+| | Docker Image | Kube node |
 |---|---|---|
-| Connector | Docker container on `vm_target` | 1 pod on a worker the scheduler picks, namespace `dearlavion-dev-ns` |
+| Connector | Docker container on Target VM | 1 pod on a worker the scheduler picks, namespace `dearlavion-dev-ns` |
 | Tunnel | `homelab` | `homelab-k8s` (separate) |
 | Hostname | `security.travelbesty.store` | `security-k8s.travelbesty.store` (test) |
 | Goes to | `192.168.8.101:30080` (UI in k3s, NodePort) | `security-ui` Service in the cluster |
 
-- `normal` is refused on a k3s node. Its route always points to the k3s UI through `k8s-w1:30080`, whatever
-  VM runs the connector.
-- `kube` needs the UI deployed with `deploy_mode=kube` and `vm_target=auto`. It never changes the live hostname.
-- For `status`, pick the same `deploy_mode` you applied. `vm_target` is not used by `status`.
+- Docker Image is refused on a k3s node. Its route always points to the k3s UI through `k8s-w1:30080`,
+  whatever VM runs the connector.
+- Kube node needs the UI deployed with Deploy Mode = `kube` in `homelab-deploy-apps`. It never changes the live hostname.
+- For Status, pick the same Deploy Mode you applied. Target VM is not used by Status.
 
-### Before the first `kube` apply
+### Before the first Kube node apply
 1. **Add `security-k8s.travelbesty.store` to Cloudflare Access first** (Part 4 shows how; use this
    hostname). It is a superadmin UI. If the run finds it answering without a login it fails, but it
    is already public by then. A passing check does not prove your Access policy is right: test in a
    private window.
 2. To test login, add `https://security-k8s.travelbesty.store` to `auth_service_frontend_origins`
-   (comma-separated) and redeploy auth with `deploy_mode=kube`.
+   (comma-separated) and redeploy auth with Deploy Mode = `kube` in `homelab-deploy-apps`.
 
 To take the test address down: remove the `homelab-k8s` tunnel and its DNS record in Cloudflare, and
 on `k8s-cp` run `sudo k3s kubectl delete deployment/cloudflared secret/cloudflared-token -n dearlavion-dev-ns`.
 Moving the live hostname to the cluster is not covered yet: do not just add it to the kube routes,
-because a later `normal` apply would point it back.
+because a later Docker Image apply would point it back.
 
 ---
 
@@ -113,13 +118,13 @@ Commit and push the homelab changes to `dev` first. Then run, one after the othe
 1. **homelab-deploy-apps → `service` = `security`**: switches the session cookie to HTTPS-only (`SESSION_COOKIE_SECURE=true`),
    adds the UI's `https://` origin, and keeps the `security` tenant.
 2. **homelab-deploy-apps → `ui` = `security`**: installs the hardened nginx config (see below).
-3. **homelab-cloudflare-tunnel → `apply`**: creates the tunnel `homelab`, its route
+3. **homelab-cloudflare-tunnel → Apply**: creates the tunnel `homelab`, its route
    `security.travelbesty.store → http://192.168.8.101:30080`, the DNS record (CNAME, proxied), starts the
    `cloudflared` container on `devops` (default), then checks the tunnel is healthy and the public URL answers.
 
 First run of any workflow also builds the toolbox image (a new collection was added), which takes a few minutes.
 
-Open **https://security.travelbesty.store**. Run **homelab-cloudflare-tunnel → `status`** any time to re-check.
+Open **https://security.travelbesty.store**. Run **homelab-cloudflare-tunnel → Status** any time to re-check.
 
 ---
 
@@ -151,7 +156,7 @@ Add a line to `cloudflared_routes` in `roles/cloudflared/defaults/main.yml`:
   - hostname: other.travelbesty.store
     service: "http://{{ cloudflared_net_prefix }}.101:8081"
 ```
-Run **homelab-cloudflare-tunnel → apply**. The DNS record and route are created for you.
+Run **homelab-cloudflare-tunnel → Apply**. The DNS record and route are created for you.
 
 ---
 

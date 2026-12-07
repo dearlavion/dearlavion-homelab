@@ -1,39 +1,46 @@
 # homelab-cloudflare-tunnel.yml
 # DNS + HTTPS for the UIs via a Cloudflare Tunnel (ansible/roles/cloudflared, playbook/tunnel.yml).
-# Manual only: Actions -> homelab-cloudflare-tunnel -> Run workflow (pick an action). Setup: docs/tunnel.md.
-# Uses the toolbox image (Ansible + Terraform). If that image does not exist yet, this workflow
-# builds it first (build-toolbox.yml; tag = hash of toolbox/).
+# Manual only: Actions -> homelab-cloudflare-tunnel -> Run workflow. Every run needs the build key.
+#   Apply   create/update the tunnel, routes and DNS, run the connector, check the URLs
+#   Status  look only: zone, tunnel health, public URLs
+# Docker Image = connector in Docker on Target VM (live site). Kube node = connector pod, node
+# picked by the scheduler (Target VM is not used), separate test tunnel. Setup: docs/tunnel.md.
+# Uses the toolbox image (Ansible + Terraform), built by build-toolbox.yml if it is missing.
 name: homelab-cloudflare-tunnel
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "What to do"
+        description: "Action"
         required: true
         type: choice
-        default: apply
+        default: "None"
         options:
-          - apply     # create/update the tunnel, routes and DNS, run the connector, check the URLs
-          - status    # look only: zone, tunnel health, public URLs
+          - "None"
+          - "Apply"
+          - "Status"
       deploy_mode:
-        description: "normal = Docker, live site | kube = pod, separate TEST tunnel (set up Access first)"
+        description: "Deploy Mode"
         required: true
         type: choice
-        default: normal
+        default: "Docker Image"
         options:
-          - normal
-          - kube
+          - "Docker Image"
+          - "Kube node"
       vm_target:
-        description: "kube: leave auto (scheduler picks the node). normal: connector VM (auto = devops)"
+        description: "Target VM"
         required: true
         type: choice
-        default: auto
+        default: "Devops VM"
         options:
-          - auto
-          - devops
-          - k8s-w1
-          - k8s-w2
+          - "Devops VM"
+          - "k8s-w1"
+          - "k8s-w2"
+      build_key:
+        description: "Build Key"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -49,9 +56,35 @@ env:
 
 jobs:
   # ----------------------------
+  # 0. Nothing runs without the build key (secret DEARLAVION_BUILD_KEY)
+  # ----------------------------
+  authorize:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the build key
+        env:
+          EXPECTED: ${{ secrets.DEARLAVION_BUILD_KEY }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          # read from the event file, so the typed key is not printed with the step's settings
+          typed="$(jq -r '.inputs.build_key // ""' "$GITHUB_EVENT_PATH")"
+          if [ -n "$typed" ]; then echo "::add-mask::$typed"; fi
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Secret DEARLAVION_BUILD_KEY is not set. Nothing was changed."; exit 1
+          fi
+          if [ "$typed" != "$EXPECTED" ]; then
+            echo "::error::Wrong build key. Nothing was changed."; exit 1
+          fi
+          if [ "$ACTION" = None ]; then
+            echo "::error::No action chosen. Pick Apply or Status. Nothing was changed."; exit 1
+          fi
+
+  # ----------------------------
   # 1. Toolbox image: shared job in build-toolbox.yml (builds only if missing)
   # ----------------------------
   build-toolbox:
+    needs: authorize
     uses: ./.github/workflows/build-toolbox.yml
     permissions:
       contents: read
@@ -61,7 +94,7 @@ jobs:
   # 2. vm-runner: pull the toolbox and deploy
   # ----------------------------
   deploy:
-    needs: build-toolbox
+    needs: [authorize, build-toolbox]
     runs-on: [self-hosted, proxmox-deploy]
     permissions:
       contents: read
@@ -78,20 +111,35 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker pull "$IMAGE:$TOOLBOX_TAG"
 
-      - name: Run playbook/tunnel.yml (${{ inputs.action }})
+      - name: Run playbook/tunnel.yml (${{ inputs.action }}, ${{ inputs.deploy_mode }})
         env:
           STATE_DIR: /var/lib/homelab-state
           # Passed through by NAME below, never written into the script
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACTION_CHOICE: ${{ inputs.action }}
+          MODE_CHOICE: ${{ inputs.deploy_mode }}
+          VM_CHOICE: ${{ inputs.vm_target }}
         run: |
+          ACTION="$(echo "$ACTION_CHOICE" | tr '[:upper:]' '[:lower:]')"
+          case "$MODE_CHOICE" in
+            "Docker Image") DEPLOY_MODE=normal ;;
+            "Kube node")    DEPLOY_MODE=kube ;;
+            *) echo "Unknown Deploy Mode '$MODE_CHOICE'" >&2; exit 1 ;;
+          esac
+          case "$VM_CHOICE" in
+            "Devops VM") VM_TARGET=devops ;;
+            k8s-w1|k8s-w2) VM_TARGET="$VM_CHOICE" ;;
+            *) echo "Unknown Target VM '$VM_CHOICE'" >&2; exit 1 ;;
+          esac
+          # kube: the scheduler picks the node
+          if [ "$DEPLOY_MODE" = kube ]; then VM_TARGET=auto; fi
+          echo "action=$ACTION deploy_mode=$DEPLOY_MODE vm_target=$VM_TARGET"
           docker run --rm --network host \
             -v "$GITHUB_WORKSPACE":/work \
             -v "$STATE_DIR":/state \
             -v "$HOME/.ssh":/ssh-ro:ro \
             -e PLAYBOOK=tunnel \
-            -e ACTION='${{ inputs.action }}' \
-            -e DEPLOY_MODE='${{ inputs.deploy_mode }}' \
-            -e VM_TARGET='${{ inputs.vm_target }}' \
+            -e ACTION="$ACTION" -e DEPLOY_MODE="$DEPLOY_MODE" -e VM_TARGET="$VM_TARGET" \
             -e TF_VAR_net_prefix='${{ vars.NET_PREFIX }}' \
             -e CLOUDFLARE_API_TOKEN \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
