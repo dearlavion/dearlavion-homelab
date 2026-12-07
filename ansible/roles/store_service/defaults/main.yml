@@ -38,7 +38,7 @@ store_service_catalog_cache_enabled: "true"
 # service's database. "true" fills any list that has NO values yet, once, at startup; a list that
 # already has values is never touched. Set it for the first deploy against a new database, then it can
 # stay on or go back to "false".
-store_service_master_data_seed_when_empty: "false"
+store_service_master_data_seed_when_empty: "true"
 store_service_extra_env: {}                # any other env var from the service README
 
 # ---- Secrets: read from the CI container's environment (GitHub Actions secrets) ----
