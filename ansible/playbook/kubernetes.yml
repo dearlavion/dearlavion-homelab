@@ -1,23 +1,21 @@
 ---
 # kubernetes.yml — k3s cluster on the VMs. Run from ansible/:
 #
-#   TF_VAR_net_prefix=192.168.8 ansible-playbook playbook/kubernetes.yml -e operation=install
+#   TF_VAR_net_prefix=192.168.8 ansible-playbook playbook/kubernetes.yml -e operation=install -e control_plane=k8s-cp -e workers=all
 #   TF_VAR_net_prefix=192.168.8 ansible-playbook playbook/kubernetes.yml -e operation=status
 #
-# Which VMs: -e controller=k8s-cp -e workers=none|k8s-w1|k8s-w2|all (default none; install needs a
-# worker, status with none checks the control plane; names in roles/k3s/defaults/main.yml). The VMs are added by IP (net prefix + VM ID), so no Terraform run
-# is needed. Idempotent: install can be re-run with another worker to add it. Workers that are not
-# selected are left as they are (never removed).
+# Which VMs: -e control_plane=none|k8s-cp  -e workers=none|k8s-w1|k8s-w2|all  (both default none).
+# Names and IPs are in roles/k3s/defaults/main.yml. The VMs are added by IP (net prefix + VM ID),
+# so no Terraform run is needed. Workers that are not selected are never touched.
 #
-# -e prepare_node=remove-docker -e confirm=remove-docker  (install only) removes Docker from NEW
-#   workers before they join, then reboots them. It stops running containers and removes all
-#   containers and images (volumes are kept).
-#
-# restart / delete use -e target=k8s-cp|k8s-w1|k8s-w2|all-workers|all instead of workers:
-#   Both need -e confirm=<the operation> (confirm=restart or confirm=delete).
-#   restart   restarts the k3s service (not the VM), control plane first, workers one at a time.
-#   delete    uninstalls k3s and does NOT reinstall (that node's k3s data is LOST). The VM stays.
-#             k8s-cp cannot be deleted alone: target=all deletes the whole cluster.
+#   install  CLEAN install on each selected node: stops and removes an existing k3s, stops all
+#            Docker containers and removes Docker, reboots, installs k3s. Selecting only workers
+#            needs a running control plane; they are done one at a time.
+#            Reinstalling the control plane DELETES the cluster (apps, secrets, volumes).
+#   status   shows the nodes and system pods; the control plane is always checked.
+#   restart  restarts the k3s service (not the VM): control plane first, then workers one at a time.
+#   delete   stops and removes k3s AND Docker from each selected node (the VM stays and reboots).
+#            The control plane can only be deleted together with all workers: workers=all.
 
 - name: Locate the cluster VMs
   hosts: localhost
@@ -28,102 +26,56 @@
     - "{{ playbook_dir }}/../roles/k3s/defaults/main.yml"
 
   vars:
-    _operation: "{{ operation | default('') }}"
+    _operation: "{{ operation | default('', true) | lower }}"
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
-    _controller: "{{ controller | default(k3s_default_controller, true) }}"
-    _workers: "{{ workers | default(k3s_default_workers, true) }}"
+    _controller: "{{ k3s_default_controller }}"
+    _control_plane: "{{ control_plane | default('none', true) | lower }}"
+    _include_server: "{{ _control_plane == _controller }}"
+    _workers: "{{ workers | default(k3s_default_workers, true) | lower }}"
     _worker_names: >-
       {{ k3s_workers.keys() | list if _workers == 'all' else ([] if _workers == 'none' else [_workers]) }}
     _maintenance: "{{ _operation in ['restart', 'delete'] }}"
-    _prepare_node: "{{ prepare_node | default('none', true) }}"
-    _target: "{{ target | default('', true) }}"
-    _target_workers: >-
-      {{ k3s_workers.keys() | list if _target in ['all', 'all-workers']
-         else ([_target] if _target in k3s_workers else []) }}
 
   tasks:
     - name: An action must be chosen
       ansible.builtin.assert:
         that: _operation not in ['', 'none']
         fail_msg: >-
-          ERROR: no action chosen. Pick install, status, restart or delete in "action"
+          ERROR: no action chosen. Pick Install, Status, Restart or Delete in "Action"
           (-e operation=...). Nothing was changed.
         quiet: true
 
-    - name: Check the operation and network prefix
+    - name: Check the action, the nodes and the network prefix
       ansible.builtin.assert:
         that:
           - _operation in ['install', 'status', 'restart', 'delete']
+          - _control_plane in ['none', _controller]
+          - _workers in ['none', 'all'] or _workers in k3s_workers
           - _net_prefix | length > 0
         fail_msg: >-
-          Pass -e operation=install|status|restart|delete and set TF_VAR_net_prefix (e.g. 192.168.8).
-          Got operation='{{ _operation }}', net prefix='{{ _net_prefix }}'.
+          Pass -e operation=install|status|restart|delete, control_plane=none|{{ _controller }},
+          workers=none|{{ k3s_workers.keys() | join('|') }}|all and set TF_VAR_net_prefix (e.g.
+          192.168.8). Got operation='{{ _operation }}', control_plane='{{ _control_plane }}',
+          workers='{{ _workers }}', net prefix='{{ _net_prefix }}'.
         quiet: true
 
-    - name: Check the selected VMs
+    - name: install, restart and delete need a node
       ansible.builtin.assert:
-        that:
-          - _controller in k3s_controllers
-          - _workers in ['all', 'none'] or _workers in k3s_workers
+        that: _include_server or _worker_names | length > 0
         fail_msg: >-
-          controller must be one of {{ k3s_controllers.keys() | list }} and workers one of
-          {{ ['none'] + k3s_workers.keys() | list + ['all'] }}.
-          Got controller='{{ _controller }}', workers='{{ _workers }}'.
-        quiet: true
-
-    - name: install needs a worker
-      ansible.builtin.assert:
-        that: _workers != 'none'
-        fail_msg: >-
-          ERROR: action=install needs a worker. Pick k8s-w1, k8s-w2 or all in "workers". Nothing was
+          ERROR: {{ _operation }} needs a node. Pick the control plane and/or a worker. Nothing was
           changed.
         quiet: true
-      when: _operation == 'install'
+      when: _operation != 'status'
 
-    - name: Check prepare_node
+    - name: The control plane can only be deleted with all workers
       ansible.builtin.assert:
-        that: _prepare_node in ['none', 'remove-docker']
-        fail_msg: "prepare_node must be none or remove-docker. Got '{{ _prepare_node }}'."
-        quiet: true
-
-    - name: remove-docker only goes with install, and must be confirmed
-      ansible.builtin.assert:
-        that:
-          - _operation == 'install'
-          - confirm | default('') == 'remove-docker'
+        that: _workers == 'all'
         fail_msg: >-
-          ERROR: prepare_node=remove-docker needs action=install and remove-docker typed in the
-          "confirm" field. Nothing was changed.
+          ERROR: deleting the control plane cuts off every worker that stays. Set Worker node to All
+          to delete the whole cluster. Nothing was changed.
         quiet: true
-      when: _prepare_node == 'remove-docker'
-
-    - name: Check the target
-      ansible.builtin.assert:
-        that: _target in k3s_controllers or _target in k3s_workers or _target in ['all', 'all-workers']
-        fail_msg: >-
-          {{ _operation }} needs -e target={{ (k3s_controllers.keys() | list
-          + k3s_workers.keys() | list + ['all-workers', 'all']) | join('|') }}. Got '{{ _target }}'.
-        quiet: true
-      when: _maintenance | bool
-
-    # Checked before any VM is contacted. Exact match: the typed word must be the chosen action.
-    - name: restart / delete must be confirmed by typing the action
-      ansible.builtin.assert:
-        that: confirm | default('') == _operation
-        fail_msg: >-
-          ERROR: {{ _operation }} is not confirmed. Type {{ _operation }} in the "confirm" field
-          (-e confirm={{ _operation }}). Nothing was changed.
-        quiet: true
-      when: _maintenance | bool
-
-    - name: Check the delete request
-      ansible.builtin.assert:
-        that: _target not in k3s_controllers
-        fail_msg: >-
-          The control plane cannot be deleted alone, because joined workers would be cut off:
-          use target=all, which DELETES the whole cluster.
-        quiet: true
-      when: _operation == 'delete'
+      when: _operation == 'delete' and _include_server
 
     - name: Add the server VM
       ansible.builtin.add_host:
@@ -134,8 +86,11 @@
         k3s_server_ip: "{{ _net_prefix }}.{{ k3s_controllers[_controller] }}"
         k3s_expected_nodes: "{{ [_controller] + _worker_names }}"
         k3s_server_name: "{{ _controller }}"
+        k3s_controller_name: "{{ _controller }}"
+        k3s_include_server: "{{ _include_server }}"
+        k3s_unselected_workers: "{{ k3s_workers.keys() | list | difference(_worker_names) }}"
 
-    - name: Add the agent VMs
+    - name: Add the agent VMs (install, status)
       ansible.builtin.add_host:
         name: "{{ item }}"
         groups: k3s_agents
@@ -145,23 +100,17 @@
       loop: "{{ _worker_names }}"
       when: not (_maintenance | bool)
 
-    - name: Remember what restart / delete includes
-      ansible.builtin.add_host:
-        name: k3s-server
-        k3s_controller_name: "{{ _controller }}"
-        k3s_include_server: "{{ _target == 'all' or _target in k3s_controllers }}"
-      when: _maintenance | bool
-
-    - name: Add the targeted workers (restart / delete)
+    - name: Add the targeted workers (restart, delete)
       ansible.builtin.add_host:
         name: "{{ item }}"
         groups: k3s_maint
         ansible_host: "{{ _net_prefix }}.{{ k3s_workers[item] }}"
         ansible_user: "{{ k3s_vm_user }}"
         k3s_server_ip: "{{ _net_prefix }}.{{ k3s_controllers[_controller] }}"
-        k3s_named_target: "{{ _target == item }}"
-      loop: "{{ _target_workers if _maintenance | bool else [] }}"
+        k3s_named_target: "{{ _workers == item }}"
+      loop: "{{ _worker_names if _maintenance | bool else [] }}"
 
+# ---- install / status ----
 - name: k3s server (control plane)
   hosts: k3s_server
   gather_facts: false
@@ -175,13 +124,50 @@
         tasks_from: wait_reachable
       vars:
         k3s_role_label: control plane
-        k3s_vm_name: "{{ hostvars['k3s-server'].k3s_server_name }}"
+        k3s_vm_name: "{{ k3s_server_name }}"
 
-    - name: Install the server
-      ansible.builtin.include_role:
-        name: k3s
-        tasks_from: server
-      when: operation == 'install'
+    - name: Clean install of the control plane
+      when: operation == 'install' and k3s_include_server
+      block:
+        - name: Stop and remove k3s
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: uninstall_server
+
+        - name: Stop and remove Docker, reboot
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: prepare_node
+
+        - name: Install the server
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: server
+
+        - name: Warn about workers that were not reinstalled
+          ansible.builtin.debug:
+            msg: >-
+              WARNING: the cluster is new. {{ k3s_unselected_workers | join(', ') }} still point(s) at the
+              old one and will not rejoin until you run Install with that worker selected.
+          when: k3s_unselected_workers | length > 0
+
+    # Workers only: the control plane must already run, to give the join token and take the node.
+    - name: Check the control plane runs, and read the join token
+      when: operation == 'install' and not k3s_include_server
+      block:
+        - name: The control plane must be running
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: check_service
+          vars:
+            k3s_service: k3s
+            k3s_role_label: control plane
+            k3s_vm_name: "{{ k3s_server_name }}"
+
+        - name: Get the join token
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: token
 
     - name: status - the control plane must be running
       ansible.builtin.include_role:
@@ -193,10 +179,11 @@
         k3s_vm_name: "{{ k3s_server_name }}"
       when: operation == 'status'
 
-- name: k3s agents (workers)
+- name: k3s agents (workers), one at a time
   hosts: k3s_agents
   gather_facts: false
   become: true
+  serial: 1
 
   tasks:
     - name: Check the VM is reachable
@@ -207,19 +194,41 @@
         k3s_role_label: worker
         k3s_vm_name: "{{ inventory_hostname }}"
 
-    - name: Remove Docker from a new worker (opt-in)
-      ansible.builtin.include_role:
-        name: k3s
-        tasks_from: prepare_node
-      when: operation == 'install' and prepare_node | default('none', true) == 'remove-docker'
-
-    - name: Install the agent
-      ansible.builtin.include_role:
-        name: k3s
-        tasks_from: agent
-      vars:
-        k3s_join_token: "{{ hostvars['k3s-server'].k3s_join_token }}"
+    - name: Clean install of this worker
       when: operation == 'install'
+      block:
+        # new control plane: the old node entries are gone with it
+        - name: Stop and remove k3s (new cluster)
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: uninstall_agent
+          when: hostvars['k3s-server'].k3s_include_server
+
+        # existing cluster: move the pods off, remove k3s and the node entry
+        - name: Drain, stop and remove k3s (running cluster)
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: delete_agent
+          when: not hostvars['k3s-server'].k3s_include_server
+
+        - name: Stop and remove Docker, reboot
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: prepare_node
+
+        - name: Install the agent
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: agent
+          vars:
+            k3s_join_token: "{{ hostvars['k3s-server'].k3s_join_token }}"
+
+        - name: Wait until the node is Ready
+          ansible.builtin.include_role:
+            name: k3s
+            tasks_from: wait_ready
+          vars:
+            k3s_node: "{{ inventory_hostname }}"
 
     - name: status - the worker must be running
       ansible.builtin.include_role:
@@ -306,10 +315,18 @@
   any_errors_fatal: true
 
   tasks:
-    - name: Uninstall the agent
+    - name: Stop and remove k3s
       ansible.builtin.include_role:
         name: k3s
         tasks_from: uninstall_agent
+      when: >-
+        operation == 'delete' and hostvars['k3s-server'].k3s_include_server
+        and (k3s_selected | bool)
+
+    - name: Stop and remove Docker, reboot
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: prepare_node
       when: >-
         operation == 'delete' and hostvars['k3s-server'].k3s_include_server
         and (k3s_selected | bool)
@@ -321,17 +338,23 @@
   any_errors_fatal: true
 
   tasks:
-    - name: Uninstall the server (DELETES the cluster)
-      ansible.builtin.command:
-        cmd: /usr/local/bin/k3s-uninstall.sh
-        removes: /usr/local/bin/k3s-uninstall.sh
+    - name: Stop and remove k3s (DELETES the cluster)
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: uninstall_server
+      when: operation == 'delete' and k3s_include_server
+
+    - name: Stop and remove Docker, reboot
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: prepare_node
       when: operation == 'delete' and k3s_include_server
 
     - name: Say that the cluster is gone
       ansible.builtin.debug:
         msg: >-
           Cluster deleted. Removed workers: {{ k3s_included_workers | join(', ') | default('none', true) }}.
-          Run action=install to create a new, empty cluster.
+          Run Install to create a new, empty cluster.
       when: operation == 'delete' and k3s_include_server
 
 - name: Delete workers, one at a time
@@ -342,10 +365,18 @@
   serial: 1
 
   tasks:
-    - name: Delete this worker
+    - name: Drain, stop and remove k3s
       ansible.builtin.include_role:
         name: k3s
         tasks_from: delete_agent
+      when: >-
+        operation == 'delete' and not hostvars['k3s-server'].k3s_include_server
+        and (k3s_selected | bool)
+
+    - name: Stop and remove Docker, reboot
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: prepare_node
       when: >-
         operation == 'delete' and not hostvars['k3s-server'].k3s_include_server
         and (k3s_selected | bool)

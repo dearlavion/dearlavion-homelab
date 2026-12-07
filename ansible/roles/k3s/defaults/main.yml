@@ -10,8 +10,8 @@ k3s_controllers:
 k3s_workers:
   k8s-w1: 101
   k8s-w2: 102
-# Used when -e controller / -e workers are not given. workers: none, a name from k3s_workers, or
-# "all". The default is none, so no worker is touched unless you pick it.
+# Used when -e workers is not given. workers: none, a name from k3s_workers, or "all". The default is
+# none, so no worker is touched unless you pick it.
 k3s_default_controller: k8s-cp
 k3s_default_workers: none
 k3s_vm_user: ubuntu
@@ -30,8 +30,8 @@ k3s_server_extra_args: ""                  # e.g. "--disable traefik" to drop th
 k3s_node_token_file: /var/lib/rancher/k3s/server/node-token
 k3s_ready_retries: 30
 k3s_ready_delay: 10
-k3s_reboot_timeout: 300                   # prepare_node: seconds to wait for the VM to come back
-# prepare_node=remove-docker uninstalls these if present (Ubuntu's packages and Docker's own)
+k3s_reboot_timeout: 300                   # seconds to wait after removing Docker for the VM to come back
+# Install and Delete uninstall these if present (Ubuntu's packages and Docker's own)
 k3s_docker_packages:
   - docker.io
   - docker-ce

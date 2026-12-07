@@ -9,8 +9,8 @@
   ansible.builtin.assert:
     that: k3s_check_unit.stat.exists
     fail_msg: >-
-      ERROR: k3s is not installed yet on {{ k3s_role_label }} {{ k3s_vm_name }}. Run action=install
-      (for a worker, pick it in the workers dropdown).
+      ERROR: k3s is not installed yet on {{ k3s_role_label }} {{ k3s_vm_name }}. Run Install with
+      this node selected.
     quiet: true
 
 - name: Is the service running?
@@ -24,6 +24,6 @@
     that: k3s_check_active.stdout == 'active'
     fail_msg: >-
       ERROR: {{ k3s_service }} is not running on {{ k3s_role_label }} {{ k3s_vm_name }} (state:
-      {{ k3s_check_active.stdout | default('unknown', true) }}). Try action=restart with
-      target={{ k3s_vm_name }}. Logs on that VM: sudo journalctl -u {{ k3s_service }} -n 50
+      {{ k3s_check_active.stdout | default('unknown', true) }}). Try Restart with
+      this node selected. Logs on that VM: sudo journalctl -u {{ k3s_service }} -n 50
     quiet: true

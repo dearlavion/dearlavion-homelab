@@ -7,7 +7,7 @@ Workflows in `.github/workflows/` (all manual: **Actions → pick one → Run wo
 | `homelab-deploy-infra.yml` | Proxmox host, template, VMs. | `setup_host`, `create_vms`, `template_action`, `build_key` |
 | `homelab-deploy-apps.yml` | Backend services and UIs, as a package or separately; builds missing images, then shows what is deployed (see [deploy.md](deploy.md)) | `package`, `ui`, `service`, `source_ref`, `deploy_mode`, `vm_target` |
 | `homelab-cloudflare-tunnel.yml` | DNS + HTTPS for the UIs (Cloudflare Tunnel, see `docs/tunnel.md`) | `action` (apply, status) |
-| `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action` (install, status) |
+| `homelab-kubernetes.yml` | k3s cluster (see `docs/kubernetes.md`) | `action`, `control_plane`, `workers`, `build_key` |
 | `homelab-cleanup.yml` | Deploys nothing: cleans up one VM (see `docs/cleanup.md`) | `target` (docker-images), `vm` (k8s-cp, k8s-w1, k8s-w2, devops, vm-runner) |
 
 **Toolbox image** (Ansible + Terraform): built by the reusable workflow
@@ -232,7 +232,7 @@ cloud-init snippet, template, API token) and stops with the list of what is miss
 
 ### Build key
 
-Add the repository secret **`DEARLAVION_BUILD_KEY`** (repo → Settings → Secrets and variables →
+The infrastructure and Kubernetes workflows need the same key. Add the repository secret **`DEARLAVION_BUILD_KEY`** (repo → Settings → Secrets and variables →
 Actions). Use a long random value used nowhere else. GitHub has no password field for workflow
 inputs: the value is masked in the log, but it is stored with the run. It guards against accidental
 runs, not against someone who can already push to this repo. **Re-run jobs** on an earlier run

@@ -1,19 +1,8 @@
 ---
-# prepare_node=remove-docker (opt-in, action=install). Runs on a selected worker, as root, BEFORE it
-# joins. It STOPS running containers (their apps go offline), then removes all containers and
-# unused images. Volumes are kept. Workers that already have the k3s agent are skipped.
-- name: Has this worker already joined?
-  ansible.builtin.stat:
-    path: /etc/systemd/system/k3s-agent.service
-  register: k3s_prepare_unit
-
-- name: Skip a worker that already has the k3s agent
-  ansible.builtin.debug:
-    msg: "{{ inventory_hostname }} already has the k3s agent: Docker preparation skipped, nothing removed."
-  when: k3s_prepare_unit.stat.exists
-
-- name: Prepare a new worker
-  when: not k3s_prepare_unit.stat.exists
+# Install and Delete run this on every selected node, as root, after k3s was removed from it.
+# It STOPS running containers (their apps go offline), then removes all containers and unused
+# images and uninstalls Docker. Volumes are kept. The VM reboots at the end.
+- name: Remove Docker
   block:
     # Everything that could block the run is checked before anything is removed.
     - name: Check the k3s install script can be downloaded
@@ -21,6 +10,7 @@
         url: "{{ k3s_install_script_url }}"
         dest: "{{ k3s_install_script }}"
         mode: "0755"
+      when: operation == 'install'
 
     - name: Where is Docker?
       ansible.builtin.shell: command -v docker || true
@@ -130,4 +120,4 @@
     - name: Reboot to clear Docker's firewall rules
       ansible.builtin.reboot:
         reboot_timeout: "{{ k3s_reboot_timeout }}"
-        msg: Reboot before joining k3s
+        msg: Reboot after removing Docker

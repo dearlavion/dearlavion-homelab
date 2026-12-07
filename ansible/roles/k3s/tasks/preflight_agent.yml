@@ -6,7 +6,7 @@
   register: k3s_agent_unit
 
 # A worker picked by name must be restartable (installed); delete may also clean up a leftover entry.
-# With all / all-workers, workers that never joined are skipped.
+# With Worker node = All, workers that never joined are skipped.
 - name: Decide whether this worker is included
   ansible.builtin.set_fact:
     k3s_selected: "{{ k3s_agent_unit.stat.exists or k3s_named_target }}"
@@ -15,7 +15,7 @@
   ansible.builtin.assert:
     that: k3s_agent_unit.stat.exists or not (k3s_selected | bool)
     fail_msg: >-
-      ERROR: k3s is not installed yet on worker {{ inventory_hostname }}. Run action=install and
-      pick it in the workers dropdown.
+      ERROR: k3s is not installed yet on worker {{ inventory_hostname }}. Run Install with
+      this worker selected.
     quiet: true
   when: operation == 'restart'

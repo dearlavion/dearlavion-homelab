@@ -9,7 +9,7 @@
 - name: There must be something to do
   ansible.builtin.assert:
     that: k3s_include_server or (k3s_included_workers | length > 0)
-    fail_msg: "ERROR: none of the targeted workers has k3s installed yet. Run action=install."
+    fail_msg: "ERROR: none of the targeted workers has k3s installed yet. Run Install."
     quiet: true
 
 - name: Expect these nodes at the end
@@ -27,7 +27,7 @@
     that: k3s_server_unit.stat.exists or (operation == 'delete' and k3s_include_server)
     fail_msg: >-
       ERROR: k3s is not installed yet on control plane {{ k3s_controller_name }}. Run
-      action=install first. Nothing was changed.
+      Install first. Nothing was changed.
     quiet: true
 
 # Acting on workers only needs a running control plane.

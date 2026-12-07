@@ -14,19 +14,14 @@ fi
 SETUP_HOST="${SETUP_HOST:-false}"            # infra playbook
 CREATE_VMS="${CREATE_VMS:-none}"             # infra playbook
 TEMPLATE_ACTION="${TEMPLATE_ACTION:-none}"   # infra playbook
-TARGET=""
 SERVICE="${SERVICE:-}"          # services playbook
 APP="${APP:-}"                  # frontend playbook
 VM_TARGET="${VM_TARGET:-}"      # services, frontend and tunnel playbooks
 DEPLOY_MODE="${DEPLOY_MODE:-}"  # services, frontend and tunnel playbooks
 ACTION="${ACTION:-}"            # kubernetes and tunnel playbooks
-CONTROLLER="${CONTROLLER:-}"    # kubernetes playbook
+CONTROL_PLANE="${CONTROL_PLANE:-}"  # kubernetes playbook
 WORKERS="${WORKERS:-}"          # kubernetes playbook
-CONFIRM="${CONFIRM:-}"          # kubernetes playbook (restart, delete, remove-docker)
-PREPARE_NODE="${PREPARE_NODE:-}"  # kubernetes playbook (install)
 IMAGE_TAG="${IMAGE_TAG:-}"        # services and frontend playbooks (set by ci/release.sh)
-# kubernetes restart/delete sends its target in K3S_TARGET
-if [ "$PLAYBOOK" = kubernetes ]; then TARGET="${K3S_TARGET:-}"; fi
 
 # Docker runs as real root: hand files back to the runner user on exit,
 # otherwise the next actions/checkout cannot clean the workspace.
@@ -39,32 +34,26 @@ chmod 600 ~/.ssh/id_ed25519
 
 # All settings as one JSON blob (safe for values with spaces, like SSH keys)
 EXTRA_VARS=$(jq -nc \
-  --arg target "$TARGET" \
   --arg service "$SERVICE" \
   --arg app "$APP" \
   --arg vm_target "$VM_TARGET" \
   --arg deploy_mode "$DEPLOY_MODE" \
   --arg operation "$ACTION" \
-  --arg controller "$CONTROLLER" \
+  --arg control_plane "$CONTROL_PLANE" \
   --arg workers "$WORKERS" \
-  --arg confirm "$CONFIRM" \
-  --arg prepare_node "$PREPARE_NODE" \
   --arg image_tag "$IMAGE_TAG" \
   --arg key "${VM_EXTRA_SSH_KEY:-}" \
   --argjson setup_host "$SETUP_HOST" \
   --arg create_vms "$CREATE_VMS" \
   --arg template_action "$TEMPLATE_ACTION" \
   '{
-     target: $target,
      service: $service,
      app: $app,
      vm_target: $vm_target,
      deploy_mode: $deploy_mode,
      operation: $operation,
-     controller: $controller,
+     control_plane: $control_plane,
      workers: $workers,
-     confirm: $confirm,
-     prepare_node: $prepare_node,
      image_tag: $image_tag,
      infra_tf_state_path: "/state/terraform.tfstate",
      infra_tf_token_file: "/state/pve-token.auto.tfvars",

@@ -1,70 +1,49 @@
 # homelab-kubernetes.yml
 # k3s cluster on the VMs (ansible/roles/k3s, playbook/kubernetes.yml).
-# Manual only: Actions -> homelab-kubernetes -> Run workflow (pick an action).
-# Uses the toolbox image (Ansible + Terraform). If that image does not exist yet, this workflow
-# builds it first (build-toolbox.yml; tag = hash of toolbox/).
+# Manual only: Actions -> homelab-kubernetes -> Run workflow. Every run needs the build key.
+#   Install  clean install on the selected nodes: removes k3s and Docker first, then installs k3s
+#   Status   shows the nodes and system pods
+#   Restart  restarts the k3s service on the selected nodes
+#   Delete   removes k3s and Docker from the selected nodes
+# Uses the toolbox image (Ansible + Terraform), built by build-toolbox.yml if it is missing.
 name: homelab-kubernetes
 
 on:
   workflow_dispatch:
-    # GitHub cannot hide fields, so everything starts at "none": pick only what your action uses.
-    #   install            -> workers   (+ prepare_node and confirm, only to remove Docker)
-    #   status             -> workers
-    #   restart, delete    -> target + confirm
     inputs:
       action:
-        description: "1. What to do"
+        description: "Action"
         required: true
         type: choice
-        default: none
+        default: "None"
         options:
-          - none       # does nothing: the run stops with a message
-          - install    # install k3s where missing: controller + the selected workers
-          - status     # show nodes and system pods, change nothing
-          - restart    # restart the k3s service on the target (not the VM)
-          - delete     # uninstall k3s from the target, NO reinstall (DELETES its k3s data)
+          - "None"
+          - "Install"
+          - "Status"
+          - "Restart"
+          - "Delete"
+      control_plane:
+        description: "Control plane"
+        required: true
+        type: choice
+        default: "None"
+        options:
+          - "None"
+          - "k8s-cp"
       workers:
-        description: "install / status: which worker(s). To add w1 pick k8s-w1"
+        description: "Worker node"
         required: true
         type: choice
-        default: none
+        default: "None"
         options:
-          - none
-          - k8s-w1
-          - k8s-w2
-          - all
-      prepare_node:
-        description: "install, optional: STOPS all containers, removes them, images and Docker on a NEW worker, reboots"
+          - "None"
+          - "k8s-w1"
+          - "k8s-w2"
+          - "All"
+      build_key:
+        description: "Build Key"
         required: true
-        type: choice
-        default: none
-        options:
-          - none
-          - remove-docker
-      target:
-        description: "restart / delete only: what to act on (delete k8s-cp only via all)"
-        required: true
-        type: choice
-        default: none
-        options:
-          - none
-          - k8s-w1
-          - k8s-w2
-          - all-workers
-          - k8s-cp
-          - all
-      confirm:
-        description: "Only if needed, type: restart, delete or remove-docker"
-        required: false
         type: string
-        default: ""
-      controller:
-        description: "Control plane (leave as is)"
-        required: true
-        type: choice
-        default: k8s-cp
-        options:
-          - k8s-cp
 
 permissions:
   contents: read
@@ -80,9 +59,35 @@ env:
 
 jobs:
   # ----------------------------
+  # 0. Nothing runs without the build key (secret DEARLAVION_BUILD_KEY)
+  # ----------------------------
+  authorize:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the build key
+        env:
+          EXPECTED: ${{ secrets.DEARLAVION_BUILD_KEY }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          # read from the event file, so the typed key is not printed with the step's settings
+          typed="$(jq -r '.inputs.build_key // ""' "$GITHUB_EVENT_PATH")"
+          if [ -n "$typed" ]; then echo "::add-mask::$typed"; fi
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::Secret DEARLAVION_BUILD_KEY is not set. Nothing was changed."; exit 1
+          fi
+          if [ "$typed" != "$EXPECTED" ]; then
+            echo "::error::Wrong build key. Nothing was changed."; exit 1
+          fi
+          if [ "$ACTION" = None ]; then
+            echo "::error::No action chosen. Pick Install, Status, Restart or Delete. Nothing was changed."; exit 1
+          fi
+
+  # ----------------------------
   # 1. Toolbox image: shared job in build-toolbox.yml (builds only if missing)
   # ----------------------------
   build-toolbox:
+    needs: authorize
     uses: ./.github/workflows/build-toolbox.yml
     permissions:
       contents: read
@@ -92,7 +97,7 @@ jobs:
   # 2. vm-runner: pull the toolbox and deploy
   # ----------------------------
   deploy:
-    needs: build-toolbox
+    needs: [authorize, build-toolbox]
     runs-on: [self-hosted, proxmox-deploy]
     permissions:
       contents: read
@@ -112,19 +117,20 @@ jobs:
       - name: Run playbook/kubernetes.yml (${{ inputs.action }})
         env:
           STATE_DIR: /var/lib/homelab-state
-          CONFIRM: ${{ inputs.confirm }}   # free text: passed as a variable, never pasted into the script
+          ACTION_CHOICE: ${{ inputs.action }}
+          CONTROL_PLANE_CHOICE: ${{ inputs.control_plane }}
+          WORKERS_CHOICE: ${{ inputs.workers }}
         run: |
+          ACTION="$(echo "$ACTION_CHOICE" | tr '[:upper:]' '[:lower:]')"
+          CONTROL_PLANE="$(echo "$CONTROL_PLANE_CHOICE" | tr '[:upper:]' '[:lower:]')"
+          WORKERS="$(echo "$WORKERS_CHOICE" | tr '[:upper:]' '[:lower:]')"
+          echo "action=$ACTION control_plane=$CONTROL_PLANE workers=$WORKERS"
           docker run --rm --network host \
             -v "$GITHUB_WORKSPACE":/work \
             -v "$STATE_DIR":/state \
             -v "$HOME/.ssh":/ssh-ro:ro \
             -e PLAYBOOK=kubernetes \
-            -e ACTION='${{ inputs.action }}' \
-            -e CONTROLLER='${{ inputs.controller }}' \
-            -e WORKERS='${{ inputs.workers }}' \
-            -e K3S_TARGET='${{ inputs.target }}' \
-            -e CONFIRM \
-            -e PREPARE_NODE='${{ inputs.prepare_node }}' \
+            -e ACTION="$ACTION" -e CONTROL_PLANE="$CONTROL_PLANE" -e WORKERS="$WORKERS" \
             -e TF_VAR_net_prefix='${{ vars.NET_PREFIX }}' \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             "$IMAGE:$TOOLBOX_TAG" \
