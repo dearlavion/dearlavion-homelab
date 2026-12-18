@@ -21,7 +21,8 @@ Deploy: **homelab-deploy-apps** with `package` = `dearcreative`, `deploy_mode` =
 
 ## Public address
 
-`https://dearcreative.travelbesty.store` needs a route to port `30082` in `roles/cloudflared/defaults/main.yml`
-and a tunnel apply ([tunnel.md](tunnel.md)). Login stays signed in only over HTTPS (secure cookie).
+`https://create.travelbesty.store`: routed to port `30082` in `roles/cloudflared/defaults/main.yml`.
+After deploying the apps, run **homelab-cloudflare-tunnel** with Action = `Apply`, Deploy Mode = `Docker Image`
+([tunnel.md](tunnel.md)). Login stays signed in only over HTTPS (secure cookie).
 
 **Anyone who can reach the site can register an account** (`POST /api/v1/auth/**` is public).

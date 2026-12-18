@@ -4,7 +4,7 @@ dearcreative_service_image: "ghcr.io/dearlavion/dearlavion-spring-dearcreative-s
 dearcreative_service_port: 8080
 dearcreative_service_health_path: /actuator/health
 # Public address of the UI, used for CORS
-dearcreative_service_ui_origin: "https://dearcreative.travelbesty.store"
+dearcreative_service_ui_origin: "https://create.travelbesty.store"
 # true needs HTTPS: over plain LAN http the refresh cookie is not sent back
 dearcreative_service_cookies_secure: "true"
 dearcreative_service_extra_env: {}
