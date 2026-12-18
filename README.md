@@ -78,6 +78,40 @@ playbook (for example `homelab-deploy-infra` runs `playbook/infra.yml`).
 
 One-time runner setup and repo variables: **[docs/ci-setup.md](docs/ci-setup.md)**
 
+## Register and deploy a new backend service
+
+Easiest: copy the `notification_service` role (commit "add notification service") and rename.
+Example names: service `foo-service`, role `foo_service`, repo `dearlavion-spring-foo-service`.
+
+**In the service repo**
+
+1. Add a `Dockerfile`; all settings and secrets come from environment variables, nothing in the code.
+2. Copy `.github/workflows/homelab-dev.yml` from the notification service; change the image name and `-f service=foo-service`.
+
+**In this repo**
+
+3. `ansible/roles/foo_service/`: `defaults/main.yml`, `tasks/{main,kube,check_settings}.yml`, `templates/deployment.yml`. Pick a free port.
+4. `ansible/playbook/services.yml`: add `foo-service` to `_services`, an "add the VM" task, a Docker play and a Kubernetes play (`kube_foo_service`).
+5. `release/components.yml`: add the component (`repo`, `choice`, `playbook: services`, `deployment`).
+6. `release/<package>.yml` (`security.yml` or `travelbesty.yml`): add a step, after the services it needs. **A component missing from these files is never deployed.** A new package also needs `releases` in `components.yml` and a `package` option in the workflow.
+7. `.github/workflows/homelab-deploy-apps.yml`: add the `choice` to the `service` options; add each new secret under the deploy step's `env` **and** as `-e NAME` in its `docker run`.
+8. Docs: `docs/foo-service.md`, the table in `docs/deploy.md`, secrets in `docs/ci-setup.md`, the role list above.
+9. Only if a UI or service calls it: set its URL in the caller's role (and the nginx path in `travel_besty_ui` for browser calls).
+
+**GitHub settings**
+
+10. This repo: add the service's secrets; give `SOURCE_REPO_TOKEN` access to the new repo; `GHCR_TOKEN` must be able to pull the new image.
+11. Service repo: add `HOMELAB_DISPATCH_TOKEN` and `DEARLAVION_BUILD_KEY`.
+
+**Deploy**
+
+12. Commit and push both repos. Then **Actions -> homelab-deploy-apps -> Run workflow**: `service` = `foo-service`,
+    `source_ref` = the branch to deploy (default `dev`), `deploy_mode` = `kube`, `vm_target` = `auto`, and the build key.
+    Or run **Homelab DEV** in the service repo.
+13. Check the run's Summary page: it lists what is running and what failed.
+
+If the service calls auth, deploy `authentication-service` first. To roll back, put the earlier build number in `release/` ([docs/deploy.md](docs/deploy.md)).
+
 ## Still manual (one time)
 
 - Install Proxmox.

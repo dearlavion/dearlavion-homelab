@@ -26,9 +26,8 @@ notification_service_java_tool_options: >-
 # Kube mode replaces this with the "auth" Service (tasks/kube.yml).
 notification_service_auth_port: 9081
 notification_service_auth_url: "http://{{ ansible_host }}:{{ notification_service_auth_port }}"
-# There is no Kafka in this homelab yet. The service still starts without it (the consumers log
-# connection errors and retry); email and in-app endpoints work, event-driven notifications do not.
-# Point this at a broker once there is one.
+# No Kafka here yet: listeners are off. To enable, set a resolvable broker address and enabled: true.
+notification_service_kafka_enabled: false
 notification_service_kafka_bootstrap: "kafka:9092"
 notification_service_email_sender: dearlavion@gmail.com
 notification_service_smtp_host: smtp.gmail.com
@@ -62,6 +61,7 @@ notification_service_env:
   SERVER_PORT: "{{ notification_service_port | string }}"
   SPRING_DATA_MONGODB_URI: "{{ notification_service_mongodb_uri }}"
   SPRING_KAFKA_BOOTSTRAP_SERVERS: "{{ notification_service_kafka_bootstrap }}"
+  SPRING_KAFKA_LISTENER_AUTO_STARTUP: "{{ notification_service_kafka_enabled | string | lower }}"
   SPRING_MAIL_HOST: "{{ notification_service_smtp_host }}"
   SPRING_MAIL_PORT: "{{ notification_service_smtp_port }}"
   SPRING_MAIL_USERNAME: "{{ notification_service_smtp_username }}"

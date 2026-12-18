@@ -37,6 +37,7 @@ defaults for local use; the deploy overrides them with environment variables.
 
 ## Kafka
 
-There is no Kafka in this homelab. The service starts without it: the event consumers log connection
-errors and retry. Email and in-app endpoints work, but nothing driven by Kafka events (new user,
-booking, wish events) arrives. Set `notification_service_kafka_bootstrap` once a broker exists.
+Disabled: there is no Kafka in this homelab, so `notification_service_kafka_enabled` is `false` and the listeners
+do not start. Email and in-app endpoints work; nothing driven by Kafka events (new user, booking, wish events) arrives.
+To enable it, set `notification_service_kafka_bootstrap` to a resolvable broker address and
+`notification_service_kafka_enabled: true`.
