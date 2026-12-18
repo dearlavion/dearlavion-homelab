@@ -8,7 +8,8 @@ first_version: "1.1.0"     # first build number of each app; each new image: min
 releases:                  # release name -> plan files, deployed in this order
   security: [security]
   travelbesty: [travelbesty]
-  all: [security, travelbesty]
+  dearcreative: [dearcreative]
+  all: [security, travelbesty, dearcreative]
 
 components:
   auth-service:
@@ -37,3 +38,13 @@ components:
     choice: notification-service
     playbook: services
     deployment: notification
+  dearcreative-service:
+    repo: dearlavion-spring-dearcreative-service
+    choice: dearcreative-service
+    playbook: services
+    deployment: dearcreative
+  dearcreative-ui:
+    repo: dearlavion-dearcreative-ui
+    choice: dearcreative-ui
+    playbook: frontend
+    deployment: dearcreative-ui

@@ -1,0 +1,29 @@
+---
+# Dear Creative API (Spring Boot). kube mode only.
+dearcreative_service_image: "ghcr.io/dearlavion/dearlavion-spring-dearcreative-service:{{ image_tag | default('homelab', true) }}"
+dearcreative_service_port: 8080
+dearcreative_service_health_path: /actuator/health
+# Public address of the UI, used for CORS
+dearcreative_service_ui_origin: "https://dearcreative.travelbesty.store"
+# true needs HTTPS: over plain LAN http the refresh cookie is not sent back
+dearcreative_service_cookies_secure: "true"
+dearcreative_service_extra_env: {}
+
+dearcreative_service_mongodb_uri: "{{ lookup('env', 'DEARCREATIVE_MONGODB_URI') }}"
+dearcreative_service_jwt_secret: "{{ lookup('env', 'DEARCREATIVE_JWT_SECRET') }}"
+
+dearcreative_service_registry: ghcr.io
+dearcreative_service_registry_user: "{{ lookup('env', 'GHCR_USER') }}"
+dearcreative_service_registry_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
+
+dearcreative_service_kube_memory_request: 384Mi
+dearcreative_service_kube_memory_limit: 768Mi
+
+dearcreative_service_env:
+  PORT: "{{ dearcreative_service_port | string }}"
+  MONGODB_URI: "{{ dearcreative_service_mongodb_uri }}"
+  MONGODB_DATABASE: creative-strategist
+  APP_JWT_SECRET: "{{ dearcreative_service_jwt_secret | trim }}"
+  APP_CORS_ALLOWED_ORIGINS: "{{ dearcreative_service_ui_origin }}"
+  APP_COOKIES_SECURE: "{{ dearcreative_service_cookies_secure | string | lower }}"
+  SERVER_FORWARD_HEADERS_STRATEGY: framework

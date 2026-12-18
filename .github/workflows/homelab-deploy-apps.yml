@@ -25,6 +25,7 @@ on:
           - none
           - security
           - travelbesty
+          - dearcreative
           - all
       ui:
         description: "Deploy UI only"
@@ -35,6 +36,7 @@ on:
           - none
           - security-ui
           - travel-besty-ui
+          - dearcreative-ui
           - all
       service:
         description: "Deploy service only"
@@ -46,6 +48,7 @@ on:
           - authentication-service
           - store-engine-service
           - notification-service
+          - dearcreative-service
           - all
       source_ref:
         description: "source_ref: branch, tag or commit of the app repos"
@@ -261,6 +264,8 @@ jobs:
           NOTIFICATION_MONGODB_URI: ${{ secrets.NOTIFICATION_MONGODB_URI }}
           NOTIFICATION_SMTP_USERNAME: ${{ secrets.NOTIFICATION_SMTP_USERNAME }}
           NOTIFICATION_SMTP_PASSWORD: ${{ secrets.NOTIFICATION_SMTP_PASSWORD }}
+          DEARCREATIVE_MONGODB_URI: ${{ secrets.DEARCREATIVE_MONGODB_URI }}
+          DEARCREATIVE_JWT_SECRET: ${{ secrets.DEARCREATIVE_JWT_SECRET }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           GHCR_USER: ${{ vars.GHCR_USER }}
         run: |
@@ -276,6 +281,7 @@ jobs:
             -e AUTH_SMTP_USERNAME -e AUTH_SMTP_PASSWORD \
             -e STORE_MONGODB_URI -e STORE_INTERNAL_API_KEY \
             -e NOTIFICATION_MONGODB_URI -e NOTIFICATION_SMTP_USERNAME -e NOTIFICATION_SMTP_PASSWORD \
+            -e DEARCREATIVE_MONGODB_URI -e DEARCREATIVE_JWT_SECRET \
             "$IMAGE:$TOOLBOX_TAG" \
             bash /work/ci/release.sh 2>&1 | tee "$RUNNER_TEMP/release.log"
 

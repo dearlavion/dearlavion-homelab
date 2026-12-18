@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dearcreative-ui
+  namespace: "{{ kube_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dearcreative-ui
+  template:
+    metadata:
+      labels:
+        app: dearcreative-ui
+      annotations:
+        homelab/deployed-at: "{{ kube_deployed_at }}"
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      imagePullSecrets:
+        - name: "{{ kube_pull_secret }}"
+      containers:
+        - name: dearcreative-ui
+          image: "{{ dearcreative_ui_image }}"
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              memory: "{{ dearcreative_ui_kube_memory_request }}"
+            limits:
+              memory: "{{ dearcreative_ui_kube_memory_limit }}"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+          livenessProbe:
+            tcpSocket:
+              port: 80
+          volumeMounts:
+            - name: nginx
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: nginx
+          configMap:
+            name: dearcreative-ui-nginx

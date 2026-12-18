@@ -1,0 +1,61 @@
+---
+- name: Settings and secrets
+  vars:
+    _env: "{{ dearcreative_service_env | combine(dearcreative_service_extra_env) }}"
+    _secret:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: dearcreative-env
+        namespace: "{{ kube_namespace }}"
+      stringData: "{{ dict(_env.keys() | zip(_env.values() | map('string'))) }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _secret | to_json }}"
+  no_log: true
+
+- name: Deployment and Service
+  vars:
+    _objects:
+      apiVersion: v1
+      kind: List
+      items:
+        - "{{ lookup('ansible.builtin.template', role_path ~ '/templates/deployment.yml') | from_yaml }}"
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: dearcreative
+            namespace: "{{ kube_namespace }}"
+          spec:
+            selector: {app: dearcreative}
+            ports:
+              - port: "{{ dearcreative_service_port | int }}"
+                targetPort: "{{ dearcreative_service_port | int }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _objects | to_json }}"
+
+- name: Wait for the rollout
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/rollout.yml"
+  vars:
+    kube_deployment_name: dearcreative
+
+- name: Health check
+  block:
+    - name: Wait until the service reports UP (includes MongoDB)
+      ansible.builtin.command: >-
+        k3s kubectl get --raw
+        /api/v1/namespaces/{{ kube_namespace }}/services/dearcreative:{{ dearcreative_service_port }}/proxy{{ dearcreative_service_health_path }}
+      register: dearcreative_service_health
+      until: >-
+        dearcreative_service_health.rc == 0
+        and (dearcreative_service_health.stdout | from_json).status | default('') == 'UP'
+      retries: "{{ kube_health_retries }}"
+      delay: "{{ kube_health_delay }}"
+      changed_when: false
+  rescue:
+    - name: The service is not healthy
+      ansible.builtin.fail:
+        msg: >-
+          ERROR: dearcreative is running but did not report UP. Check the MongoDB connection (Atlas IP access
+          list, DEARCREATIVE_MONGODB_URI). Logs: sudo k3s kubectl logs -n {{ kube_namespace }} deployment/dearcreative

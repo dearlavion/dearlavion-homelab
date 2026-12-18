@@ -1,0 +1,6 @@
+---
+- name: Check the registry settings were passed in
+  ansible.builtin.assert:
+    that: dearcreative_ui_registry_user | length > 0 and dearcreative_ui_registry_token | length > 0
+    fail_msg: GHCR_USER (variable) or GHCR_TOKEN (secret) is missing in the homelab repo.
+    quiet: true

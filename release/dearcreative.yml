@@ -1,0 +1,6 @@
+# Dear Creative release: API first, then UI. See docs/dearcreative.md.
+steps:
+  - component: dearcreative-service
+    version: latest
+  - component: dearcreative-ui
+    version: latest

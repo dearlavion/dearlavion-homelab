@@ -19,6 +19,7 @@
 | security-ui | [dearlavion-security-ui](https://github.com/dearlavion/dearlavion-security-ui) | `ui` = `security-ui` | `security` |
 | store-service | [dearlavion-spring-store-engine-service](https://github.com/dearlavion/dearlavion-spring-store-engine-service) | `service` = `store-engine-service` | `travelbesty` |
 | notification-service | [dearlavion-spring-notification-service](https://github.com/dearlavion/dearlavion-spring-notification-service) | `service` = `notification-service` | `travelbesty` ([docs](notification-service.md)) |
+| dearcreative-service, dearcreative-ui | see [docs](dearcreative.md) | `dearcreative-service` / `dearcreative-ui` | `dearcreative` |
 | travel-besty-ui | [dearlavion-travel-besty-ui](https://github.com/dearlavion/dearlavion-travel-besty-ui) | `ui` = `travel-besty-ui` | `travelbesty` |
 
 `all` in `ui` means both UIs, in `service` every service, in `package` every app. A package deploys its

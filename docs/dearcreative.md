@@ -1,0 +1,27 @@
+# Dear Creative
+
+| | API | UI |
+|---|---|---|
+| Component | `dearcreative-service` | `dearcreative-ui` |
+| Repo | `dearlavion-spring-dearcreative-service` | `dearlavion-dearcreative-ui` |
+| In k3s | Service `dearcreative:8080`, cluster only | NodePort `30082` |
+
+Deploy: **homelab-deploy-apps** with `package` = `dearcreative`, `deploy_mode` = `kube` (the only supported mode),
+`source_ref` = a branch both app repos have.
+
+## One-time setup
+
+| Where | Type | Name | Value |
+|---|---|---|---|
+| homelab repo | Secret | `DEARCREATIVE_MONGODB_URI` | Atlas connection string (database: `creative-strategist`) |
+| homelab repo | Secret | `DEARCREATIVE_JWT_SECRET` | random, at least 32 characters |
+| both app repos | Secret | `HOMELAB_DISPATCH_TOKEN`, `DEARLAVION_BUILD_KEY` | for **Homelab DEV** |
+
+`SOURCE_REPO_TOKEN` must be able to read both repos, and `GHCR_TOKEN` must be able to pull both images.
+
+## Public address
+
+`https://dearcreative.travelbesty.store` needs a route to port `30082` in `roles/cloudflared/defaults/main.yml`
+and a tunnel apply ([tunnel.md](tunnel.md)). Login stays signed in only over HTTPS (secure cookie).
+
+**Anyone who can reach the site can register an account** (`POST /api/v1/auth/**` is public).

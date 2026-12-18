@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dearcreative
+  namespace: "{{ kube_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dearcreative
+  template:
+    metadata:
+      labels:
+        app: dearcreative
+      annotations:
+        homelab/deployed-at: "{{ kube_deployed_at }}"
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      imagePullSecrets:
+        - name: "{{ kube_pull_secret }}"
+      containers:
+        - name: dearcreative
+          image: "{{ dearcreative_service_image }}"
+          imagePullPolicy: Always
+          ports:
+            - containerPort: {{ dearcreative_service_port | int }}
+          resources:
+            requests:
+              memory: "{{ dearcreative_service_kube_memory_request }}"
+            limits:
+              memory: "{{ dearcreative_service_kube_memory_limit }}"
+          envFrom:
+            - secretRef:
+                name: dearcreative-env
+          startupProbe:
+            tcpSocket:
+              port: {{ dearcreative_service_port | int }}
+            periodSeconds: 5
+            failureThreshold: 48
+          readinessProbe:
+            tcpSocket:
+              port: {{ dearcreative_service_port | int }}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: {{ dearcreative_service_port | int }}
+            periodSeconds: 20

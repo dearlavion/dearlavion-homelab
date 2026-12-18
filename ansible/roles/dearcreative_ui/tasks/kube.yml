@@ -1,0 +1,46 @@
+---
+- name: Is the API Service there?
+  ansible.builtin.command: k3s kubectl get service dearcreative -n {{ kube_namespace }} --ignore-not-found -o name
+  register: dearcreative_ui_api_svc
+  changed_when: false
+
+- name: The API must be in the cluster first
+  ansible.builtin.assert:
+    that: dearcreative_ui_api_svc.stdout | length > 0
+    fail_msg: 'ERROR: no "dearcreative" service in the cluster. Deploy dearcreative-service first.'
+    quiet: true
+
+- name: nginx config, Deployment and Service
+  vars:
+    _objects:
+      apiVersion: v1
+      kind: List
+      items:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: dearcreative-ui-nginx
+            namespace: "{{ kube_namespace }}"
+          data:
+            default.conf: "{{ lookup('ansible.builtin.template', role_path ~ '/templates/nginx.conf.j2') }}"
+        - "{{ lookup('ansible.builtin.template', role_path ~ '/templates/deployment.yml') | from_yaml }}"
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: dearcreative-ui
+            namespace: "{{ kube_namespace }}"
+          spec:
+            type: NodePort
+            selector: {app: dearcreative-ui}
+            ports:
+              - port: 80
+                targetPort: 80
+                nodePort: "{{ dearcreative_ui_kube_node_port | int }}"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ _objects | to_json }}"
+
+- name: Wait for the rollout
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/rollout.yml"
+  vars:
+    kube_deployment_name: dearcreative-ui

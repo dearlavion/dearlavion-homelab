@@ -20,7 +20,7 @@
 
   vars:
     _service: "{{ service | default('') }}"
-    _services: [auth-service, store-service, notification-service]
+    _services: [auth-service, store-service, notification-service, dearcreative-service]
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
     _vm_target: "{{ vm_target | default('auto', true) }}"
     # normal (Docker) needs a real VM: auto means k8s-w1 there
@@ -48,6 +48,13 @@
           vm_target must be one of {{ ['auto'] + _vm_ids.keys() | list }} and deploy_mode normal or kube.
           Got vm_target='{{ _vm_target }}', deploy_mode='{{ _deploy_mode }}'.
         quiet: true
+
+    - name: dearcreative is deployed to Kubernetes only
+      ansible.builtin.assert:
+        that: _deploy_mode == 'kube'
+        fail_msg: dearcreative-service supports deploy_mode=kube only.
+        quiet: true
+      when: _service == 'dearcreative-service'
 
     - name: kube - the scheduler picks the node
       ansible.builtin.assert:
@@ -253,4 +260,38 @@
     - name: Deploy
       ansible.builtin.include_role:
         name: notification_service
+        tasks_from: kube
+
+- name: Deploy the Dear Creative API to Kubernetes
+  hosts: kube_dearcreative_service
+  gather_facts: false
+  become: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/dearcreative_service/defaults/main.yml"
+    - "{{ playbook_dir }}/../vars/kube.yml"
+
+  vars:
+    kube_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Check the required settings
+      ansible.builtin.include_role:
+        name: dearcreative_service
+        tasks_from: check_settings
+
+    - name: Check the cluster, create the namespace and registry login
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/prepare.yml"
+      vars:
+        kube_registry: "{{ dearcreative_service_registry }}"
+        kube_registry_user: "{{ dearcreative_service_registry_user }}"
+        kube_registry_token: "{{ dearcreative_service_registry_token }}"
+
+    - name: Deploy
+      ansible.builtin.include_role:
+        name: dearcreative_service
         tasks_from: kube

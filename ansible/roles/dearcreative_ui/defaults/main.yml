@@ -1,0 +1,12 @@
+---
+# Dear Creative UI (React SPA in nginx). kube mode only.
+dearcreative_ui_image: "ghcr.io/dearlavion/dearlavion-dearcreative-ui:{{ image_tag | default('homelab', true) }}"
+dearcreative_ui_api_upstream: "http://dearcreative:8080"
+
+dearcreative_ui_registry: ghcr.io
+dearcreative_ui_registry_user: "{{ lookup('env', 'GHCR_USER') }}"
+dearcreative_ui_registry_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
+
+dearcreative_ui_kube_memory_request: 32Mi
+dearcreative_ui_kube_memory_limit: 128Mi
+dearcreative_ui_kube_node_port: 30082
