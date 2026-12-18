@@ -29,6 +29,7 @@ One-time setup:
 
 1. Homelab repo secret `SOURCE_REPO_TOKEN`, a fine-grained token for
    `dearlavion-spring-authentication-service`, `dearlavion-spring-store-engine-service`,
+   `dearlavion-spring-notification-service`,
    `dearlavion-security-ui` and `dearlavion-travel-besty-ui` with **Contents: Read-only** (needed if the
    repos are private; without it the checkout fails with "Repository not found").
    The build number shown next to each commit ([deploy.md](deploy.md#build-numbers)) is posted with

@@ -1,8 +1,10 @@
-# Travel Besty release: deployed top to bottom (backend first). Needs auth-service already running.
+# Travel Besty release: deployed top to bottom (backend first). Needs auth-service already running; notification-service goes first because the UI's nginx needs its Service.
 # version: latest = newest commit of source_ref, default dev (built if needed)
 #          skip   = do not deploy this one
 #          "1.2.0" or "<40-character commit SHA>" = pin it, e.g. to roll back
 steps:
+  - component: notification-service
+    version: latest
   - component: store-service
     version: latest
   - component: travel-besty-ui

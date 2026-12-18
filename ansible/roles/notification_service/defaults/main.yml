@@ -1,0 +1,73 @@
+---
+# Role: notification_service
+# Runs the notification service (Spring Boot, GHCR image): emails, in-app notifications (WebSocket),
+# subscriptions, Kafka event consumers. Same shape as store_service.
+# In normal mode the VM is picked by ID: IP = <net_prefix>.<vm_id>.
+
+# ---- Where ----
+notification_service_vm_id: 101            # k8s-w1
+notification_service_vm_user: ubuntu
+
+# ---- What ----
+# image_tag: a build number or commit SHA from homelab-deploy-apps; empty = :homelab (the latest build)
+notification_service_image: "ghcr.io/dearlavion/dearlavion-spring-notification-service:{{ image_tag | default('homelab', true) }}"
+notification_service_container_name: notification-service
+notification_service_port: 8083
+notification_service_memory: 768m
+# Keeps the image's own JVM flags (Mongo Atlas DNS fix) and caps the heap inside the memory limit.
+notification_service_java_tool_options: >-
+  -Djava.net.preferIPv4Stack=true
+  -Dsun.net.inetaddr.ttl=60
+  -Dsun.net.inetaddr.negative.ttl=10
+  -XX:MaxRAMPercentage=70
+
+# ---- App settings (not secret) ----
+# Where tokens are verified. Normal mode: the auth container on the same VM.
+# Kube mode replaces this with the "auth" Service (tasks/kube.yml).
+notification_service_auth_port: 9081
+notification_service_auth_url: "http://{{ ansible_host }}:{{ notification_service_auth_port }}"
+# There is no Kafka in this homelab yet. The service still starts without it (the consumers log
+# connection errors and retry); email and in-app endpoints work, event-driven notifications do not.
+# Point this at a broker once there is one.
+notification_service_kafka_bootstrap: "kafka:9092"
+notification_service_email_sender: dearlavion@gmail.com
+notification_service_smtp_host: smtp.gmail.com
+notification_service_smtp_port: "587"
+# Base address used in the links inside emails
+notification_service_frontend_url: "https://travelbesty.store/"
+notification_service_extra_env: {}         # any other env var (Spring relaxed binding works, e.g. LOGGING_LEVEL_ROOT)
+
+# ---- Secrets: read from the CI container's environment (GitHub Actions secrets) ----
+notification_service_mongodb_uri: "{{ lookup('env', 'NOTIFICATION_MONGODB_URI') }}"
+notification_service_smtp_username: "{{ lookup('env', 'NOTIFICATION_SMTP_USERNAME') or notification_service_email_sender }}"
+notification_service_smtp_password: "{{ lookup('env', 'NOTIFICATION_SMTP_PASSWORD') }}"
+# Must be the SAME value the store engine uses (it sends it in X-Internal-Api-Key), so it comes from
+# the store's secret. Required: a random value here could never match.
+notification_service_internal_api_key: "{{ lookup('env', 'STORE_INTERNAL_API_KEY') }}"
+
+# ---- GHCR login so the VM can pull the (private) image; use a read-only token ----
+notification_service_registry: ghcr.io
+notification_service_registry_user: "{{ lookup('env', 'GHCR_USER') }}"
+notification_service_registry_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
+
+# ---- Readiness after deploy: the service has no health endpoint, so the port is checked ----
+notification_service_ready_timeout: 180
+
+# ---- deploy_mode=kube only (shared kube settings: ansible/vars/kube.yml) ----
+notification_service_kube_memory_request: 384Mi
+notification_service_kube_memory_limit: 768Mi
+
+# ---- Environment of the container (Docker and Kubernetes deploys both use this) ----
+notification_service_env:
+  SERVER_PORT: "{{ notification_service_port | string }}"
+  SPRING_DATA_MONGODB_URI: "{{ notification_service_mongodb_uri }}"
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: "{{ notification_service_kafka_bootstrap }}"
+  SPRING_MAIL_HOST: "{{ notification_service_smtp_host }}"
+  SPRING_MAIL_PORT: "{{ notification_service_smtp_port }}"
+  SPRING_MAIL_USERNAME: "{{ notification_service_smtp_username }}"
+  SPRING_MAIL_PASSWORD: "{{ notification_service_smtp_password }}"
+  EMAIL_SENDER: "{{ notification_service_email_sender }}"
+  EMAIL_FRONTEND_URL: "{{ notification_service_frontend_url }}"
+  AUTH_SERVER_URL: "{{ notification_service_auth_url }}"
+  INTERNAL_API_KEY: "{{ notification_service_internal_api_key | trim }}"
+  JAVA_TOOL_OPTIONS: "{{ notification_service_java_tool_options | trim }}"

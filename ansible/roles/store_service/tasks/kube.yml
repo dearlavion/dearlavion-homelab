@@ -19,6 +19,7 @@
 - name: Settings and secrets
   vars:
     store_service_auth_url: "http://auth:{{ store_service_auth_port }}"
+    store_service_notification_url: "http://notification:{{ store_service_notification_port }}"
     _env: "{{ store_service_env | combine(store_service_extra_env) }}"
     _secret:
       apiVersion: v1

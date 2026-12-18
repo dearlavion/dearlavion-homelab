@@ -26,6 +26,9 @@ travel_besty_ui_store_port: 4010
 travel_besty_ui_store_upstream: "http://{{ ansible_host }}:{{ travel_besty_ui_store_port }}"
 travel_besty_ui_store_health_path: /health
 
+travel_besty_ui_notification_port: 8083
+travel_besty_ui_notification_upstream: "http://{{ ansible_host }}:{{ travel_besty_ui_notification_port }}"
+
 # ---- GHCR login so the VM can pull the (private) image; read-only token ----
 travel_besty_ui_registry: ghcr.io
 travel_besty_ui_registry_user: "{{ lookup('env', 'GHCR_USER') }}"

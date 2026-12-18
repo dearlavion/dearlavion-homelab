@@ -32,3 +32,8 @@ components:
     playbook: frontend
     deployment: travel-besty-ui
     build_args: BUILD_CONFIG=homelab
+  notification-service:
+    repo: dearlavion-spring-notification-service
+    choice: notification-service
+    playbook: services
+    deployment: notification

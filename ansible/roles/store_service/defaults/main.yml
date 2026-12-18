@@ -26,6 +26,10 @@ store_service_java_tool_options: >-
 store_service_auth_port: 9081
 store_service_auth_url: "http://{{ ansible_host }}:{{ store_service_auth_port }}"
 store_service_auth_health_path: /actuator/health
+# Where the notification service is (newsletter and popular-kit emails). Fire-and-forget: if it is not
+# deployed, the store still works and only logs the failed call. Kube mode replaces this with the Service.
+store_service_notification_port: 8083
+store_service_notification_url: "http://{{ ansible_host }}:{{ store_service_notification_port }}"
 store_service_customer: travelbesty        # tokens from any other tenant are rejected
 # Usernames that are admins whatever their role. Empty on purpose: the app's own default is "admin",
 # and with public sign-up whoever registers that name first would become an admin.
@@ -73,5 +77,6 @@ store_service_env:
   FRONTEND_ORIGIN: "{{ store_service_frontend_origin }}"
   CATALOG_CACHE_ENABLED: "{{ store_service_catalog_cache_enabled }}"
   MASTER_DATA_SEED_WHEN_EMPTY: "{{ store_service_master_data_seed_when_empty }}"
+  NOTIFICATION_SERVICE_URL: "{{ store_service_notification_url }}"
   INTERNAL_API_KEY: "{{ store_service_internal_api_key | trim }}"
   JAVA_TOOL_OPTIONS: "{{ store_service_java_tool_options | trim }}"

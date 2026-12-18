@@ -55,6 +55,17 @@ server {
     proxy_pass {{ travel_besty_ui_store_upstream }}/;
   }
 
+  # Notification service: only "Email my kit" is reachable through this site. The service checks the
+  # Bearer token itself. The /internal/ endpoints (store engine only) are not exposed.
+  location = /api/notification/notification/email/kit {
+    rewrite ^/api/notification/(.*)$ /$1 break;
+    proxy_pass {{ travel_besty_ui_notification_upstream }};
+  }
+
+  location /api/notification/ {
+    return 404;
+  }
+
   location / {
     try_files $uri $uri/ /index.csr.html;
   }

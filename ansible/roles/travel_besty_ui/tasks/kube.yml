@@ -1,12 +1,12 @@
 ---
 # deploy_mode=kube (main.yml is the Docker deploy). Uses the same nginx.conf, pointed at the "auth"
-# and "store-engine" Services, so both must be deployed with deploy_mode=kube first.
+# "store-engine" and "notification" Services, so all must be deployed with deploy_mode=kube first.
 # (nginx resolves these names when it starts, so a missing Service would crash the pod.)
 - name: Are the backend Services there?
   ansible.builtin.command: k3s kubectl get service {{ item }} -n {{ kube_namespace }} --ignore-not-found -o name
   register: travel_besty_ui_kube_backends
   changed_when: false
-  loop: [auth, store-engine]
+  loop: [auth, store-engine, notification]
 
 - name: The backends must be in the cluster first
   ansible.builtin.assert:
@@ -23,6 +23,7 @@
   vars:
     travel_besty_ui_auth_upstream: "http://auth:{{ travel_besty_ui_auth_port }}"
     travel_besty_ui_store_upstream: "http://store-engine:{{ travel_besty_ui_store_port }}"
+    travel_besty_ui_notification_upstream: "http://notification:{{ travel_besty_ui_notification_port }}"
     _objects:
       apiVersion: v1
       kind: List

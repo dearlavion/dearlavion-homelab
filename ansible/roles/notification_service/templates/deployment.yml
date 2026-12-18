@@ -1,0 +1,59 @@
+# Kubernetes Deployment of the notification service (deploy_mode=kube). Applied by tasks/kube.yml.
+# Variables (in double curly braces) come from this role's defaults/main.yml and ansible/vars/kube.yml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+  namespace: "{{ kube_namespace }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification
+  template:
+    metadata:
+      labels:
+        app: notification
+      annotations:
+        # changes on every run: new settings apply and a new image under the same tag is pulled
+        homelab/deployed-at: "{{ kube_deployed_at }}"
+    spec:
+      # No node is named: the Kubernetes scheduler picks one. This only keeps the pod off the
+      # control plane.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      imagePullSecrets:
+        - name: "{{ kube_pull_secret }}"
+      containers:
+        - name: notification
+          image: "{{ notification_service_image }}"
+          imagePullPolicy: Always
+          ports:
+            - containerPort: {{ notification_service_port | int }}
+          envFrom:
+            - secretRef:
+                name: notification-env
+          resources:
+            requests:
+              memory: "{{ notification_service_kube_memory_request }}"
+            limits:
+              memory: "{{ notification_service_kube_memory_limit }}"
+          # TCP checks: the service has no health endpoint.
+          startupProbe:
+            tcpSocket:
+              port: {{ notification_service_port | int }}
+            periodSeconds: 5
+            failureThreshold: 48
+          readinessProbe:
+            tcpSocket:
+              port: {{ notification_service_port | int }}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: {{ notification_service_port | int }}
+            periodSeconds: 20

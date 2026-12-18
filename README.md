@@ -21,6 +21,7 @@ ansible/
     ├── security_ui/            # security UI: tasks/main.yml (Docker), tasks/kube.yml (k3s)
     │                           #   kube Deployment: templates/deployment.yml
     ├── store_service/          # Travel Besty store engine (docs/travel-besty.md)
+    ├── notification_service/   # notification service: emails, in-app (docs/notification-service.md)
     ├── travel_besty_ui/        # Travel Besty storefront (docs/travel-besty.md)
     ├── vm_guard/               # blocks Docker deploys on k3s nodes
     ├── cloudflared/            # Cloudflare Tunnel

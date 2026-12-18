@@ -20,7 +20,7 @@
 
   vars:
     _service: "{{ service | default('') }}"
-    _services: [auth-service, store-service]
+    _services: [auth-service, store-service, notification-service]
     _net_prefix: "{{ lookup('env', 'TF_VAR_net_prefix') }}"
     _vm_target: "{{ vm_target | default('auto', true) }}"
     # normal (Docker) needs a real VM: auto means k8s-w1 there
@@ -75,6 +75,15 @@
         ansible_user: ubuntu
         vm_name: "{{ _docker_vm }}"
       when: _deploy_mode == 'normal' and _service == 'store-service'
+
+    - name: normal - add the VM for notification-service
+      ansible.builtin.add_host:
+        name: notification-service-vm
+        groups: notification_service_target
+        ansible_host: "{{ _net_prefix }}.{{ _vm_ids[_docker_vm] }}"
+        ansible_user: ubuntu
+        vm_name: "{{ _docker_vm }}"
+      when: _deploy_mode == 'normal' and _service == 'notification-service'
 
     - name: kube - add the control plane (kubectl runs there)
       ansible.builtin.add_host:
@@ -190,4 +199,58 @@
     - name: Deploy
       ansible.builtin.include_role:
         name: store_service
+        tasks_from: kube
+
+- name: Deploy the notification service
+  hosts: notification_service_target
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: This VM must not be a Kubernetes node
+      ansible.builtin.include_role:
+        name: vm_guard
+      vars:
+        vm_guard_vm_name: "{{ vm_name }}"
+
+    - name: Notification service role
+      ansible.builtin.include_role:
+        name: notification_service
+
+- name: Deploy the notification service to Kubernetes
+  hosts: kube_notification_service
+  gather_facts: false
+  become: true
+
+  vars_files:
+    - "{{ playbook_dir }}/../roles/notification_service/defaults/main.yml"
+    - "{{ playbook_dir }}/../vars/kube.yml"
+
+  vars:
+    kube_deployed_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Check the required settings
+      ansible.builtin.include_role:
+        name: notification_service
+        tasks_from: check_settings
+
+    - name: Check the cluster, create the namespace and registry login
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/kube/prepare.yml"
+      vars:
+        kube_registry: "{{ notification_service_registry }}"
+        kube_registry_user: "{{ notification_service_registry_user }}"
+        kube_registry_token: "{{ notification_service_registry_token }}"
+
+    - name: Deploy
+      ansible.builtin.include_role:
+        name: notification_service
         tasks_from: kube
