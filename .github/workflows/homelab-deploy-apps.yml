@@ -131,7 +131,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
           DEPLOY_MODE: ${{ inputs.deploy_mode }}
           VM_TARGET: ${{ inputs.vm_target }}
-          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || secrets.DEARLAVION_PAT }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           GHCR_USER: ${{ vars.GHCR_USER }}
@@ -159,7 +159,7 @@ jobs:
         with:
           repository: dearlavion/${{ matrix.repo }}
           ref: ${{ matrix.sha }}
-          token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
+          token: ${{ secrets.SOURCE_REPO_TOKEN || secrets.DEARLAVION_PAT || github.token }}
           persist-credentials: false
 
       - name: Set up Docker Buildx
@@ -365,7 +365,7 @@ jobs:
       - name: Show what is deployed
         env:
           TF_VAR_net_prefix: ${{ vars.NET_PREFIX }}
-          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || secrets.DEARLAVION_PAT }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           GHCR_USER: ${{ vars.GHCR_USER }}

@@ -32,6 +32,8 @@ One-time setup:
    `dearlavion-spring-notification-service`,
    `dearlavion-security-ui` and `dearlavion-travel-besty-ui` with **Contents: Read-only** (needed if the
    repos are private; without it the checkout fails with "Repository not found").
+   If the secret is not set, `DEARLAVION_PAT` is used; it must be able to read the private repos
+   (`dearlavion-spring-dearcreative-service`, `dearlavion-dearcreative-ui`).
    The build number shown next to each commit ([deploy.md](deploy.md#build-numbers)) is posted with
    the secret **`DEARLAVION_PAT`** (the token your old `dev.yml` workflows use; add the same value to
    this repo, or make it an organization secret). It needs the classic `repo` scope, or fine-grained
