@@ -5,8 +5,6 @@
     dearcreative_service_missing: >-
       {{ {
         'DEARCREATIVE_MONGODB_URI (secret)': dearcreative_service_mongodb_uri,
-        'AUTH_JWT_SECRET (secret)': dearcreative_service_auth_jwt_secret,
-        'AUTH_SERVICE_KEY (secret)': dearcreative_service_auth_service_key,
         'GHCR_TOKEN (secret)': dearcreative_service_registry_token,
         'GHCR_USER (variable)': dearcreative_service_registry_user
       } | dict2items | selectattr('value', 'equalto', '') | map(attribute='key') | list }}

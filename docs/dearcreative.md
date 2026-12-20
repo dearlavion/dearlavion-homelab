@@ -14,8 +14,6 @@ Deploy: **homelab-deploy-apps** with `package` = `dearcreative`, `deploy_mode` =
 | Where | Type | Name | Value |
 |---|---|---|---|
 | homelab repo | Secret | `DEARCREATIVE_MONGODB_URI` | Atlas connection string (database: `creative-strategist`) |
-| homelab repo | Secret | `AUTH_JWT_SECRET` | shared with the auth service ([auth-service.md](auth-service.md)) |
-| homelab repo | Secret | `AUTH_SERVICE_KEY` | shared with the auth service; required for Dear Creative |
 | both app repos | Secret | `HOMELAB_DISPATCH_TOKEN`, `DEARLAVION_BUILD_KEY` | for **Homelab DEV** |
 
 `SOURCE_REPO_TOKEN` must be able to read both repos, and `GHCR_TOKEN` must be able to pull both images.

@@ -10,9 +10,6 @@ dearcreative_service_auth_url: "http://auth:9081"
 dearcreative_service_extra_env: {}
 
 dearcreative_service_mongodb_uri: "{{ lookup('env', 'DEARCREATIVE_MONGODB_URI') }}"
-# The same two values the auth service gets
-dearcreative_service_auth_jwt_secret: "{{ lookup('env', 'AUTH_JWT_SECRET') }}"
-dearcreative_service_auth_service_key: "{{ lookup('env', 'AUTH_SERVICE_KEY') }}"
 
 dearcreative_service_registry: ghcr.io
 dearcreative_service_registry_user: "{{ lookup('env', 'GHCR_USER') }}"
@@ -27,7 +24,5 @@ dearcreative_service_env:
   MONGODB_DATABASE: creative-strategist
   AUTH_BASE_URL: "{{ dearcreative_service_auth_url }}"
   AUTH_CUSTOMER: dearcreative
-  AUTH_JWT_SECRET_BASE64: "{{ dearcreative_service_auth_jwt_secret | trim }}"
-  AUTH_SERVICE_KEY: "{{ dearcreative_service_auth_service_key | trim }}"
   APP_CORS_ALLOWED_ORIGINS: "{{ dearcreative_service_ui_origin }}"
   SERVER_FORWARD_HEADERS_STRATEGY: framework
