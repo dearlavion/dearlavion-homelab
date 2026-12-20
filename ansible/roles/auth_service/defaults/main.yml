@@ -28,7 +28,7 @@ auth_service_session_cookie_path: /api/v1/auth
 # true = the refresh cookie is only sent over HTTPS (needed on the internet, via the tunnel).
 # A plain-http LAN address (http://192.168.8.101:8080) then cannot keep a login: use the https name.
 auth_service_session_cookie_secure: "true"
-auth_service_frontend_origins: "https://security.travelbesty.store"
+auth_service_frontend_origins: "https://security.travelbesty.store,https://create.travelbesty.store"
 auth_service_extra_env: {}                 # any other env var from the service README
 
 # ---- Password reset email (SMTP) ----
@@ -37,7 +37,7 @@ auth_service_smtp_port: "587"
 # Page the emailed link opens. The app's own default points to localhost.
 auth_service_security_reset_url: "https://security.travelbesty.store/reset-password"
 # Projects whose users get a reset email too: customer=reset-page pairs, comma separated.
-auth_service_project_reset_urls: "travelbesty=https://travelbesty.store/reset-password"
+auth_service_project_reset_urls: "travelbesty=https://travelbesty.store/reset-password,dearcreative=https://create.travelbesty.store/reset-password"
 
 # ---- Secrets: read from the CI container's environment (GitHub Actions secrets) ----
 auth_service_mongodb_uri: "{{ lookup('env', 'AUTH_MONGODB_URI') }}"

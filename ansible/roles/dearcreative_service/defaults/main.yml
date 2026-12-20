@@ -5,12 +5,14 @@ dearcreative_service_port: 8080
 dearcreative_service_health_path: /actuator/health
 # Public address of the UI, used for CORS
 dearcreative_service_ui_origin: "https://create.travelbesty.store"
-# true needs HTTPS: over plain LAN http the refresh cookie is not sent back
-dearcreative_service_cookies_secure: "true"
+# The shared auth service (role auth_service), which holds the accounts
+dearcreative_service_auth_url: "http://auth:9081"
 dearcreative_service_extra_env: {}
 
 dearcreative_service_mongodb_uri: "{{ lookup('env', 'DEARCREATIVE_MONGODB_URI') }}"
-dearcreative_service_jwt_secret: "{{ lookup('env', 'DEARCREATIVE_JWT_SECRET') }}"
+# The same two values the auth service gets
+dearcreative_service_auth_jwt_secret: "{{ lookup('env', 'AUTH_JWT_SECRET') }}"
+dearcreative_service_auth_service_key: "{{ lookup('env', 'AUTH_SERVICE_KEY') }}"
 
 dearcreative_service_registry: ghcr.io
 dearcreative_service_registry_user: "{{ lookup('env', 'GHCR_USER') }}"
@@ -23,7 +25,9 @@ dearcreative_service_env:
   PORT: "{{ dearcreative_service_port | string }}"
   MONGODB_URI: "{{ dearcreative_service_mongodb_uri }}"
   MONGODB_DATABASE: creative-strategist
-  APP_JWT_SECRET: "{{ dearcreative_service_jwt_secret | trim }}"
+  AUTH_BASE_URL: "{{ dearcreative_service_auth_url }}"
+  AUTH_CUSTOMER: dearcreative
+  AUTH_JWT_SECRET_BASE64: "{{ dearcreative_service_auth_jwt_secret | trim }}"
+  AUTH_SERVICE_KEY: "{{ dearcreative_service_auth_service_key | trim }}"
   APP_CORS_ALLOWED_ORIGINS: "{{ dearcreative_service_ui_origin }}"
-  APP_COOKIES_SECURE: "{{ dearcreative_service_cookies_secure | string | lower }}"
   SERVER_FORWARD_HEADERS_STRATEGY: framework

@@ -5,7 +5,8 @@
     dearcreative_service_missing: >-
       {{ {
         'DEARCREATIVE_MONGODB_URI (secret)': dearcreative_service_mongodb_uri,
-        'DEARCREATIVE_JWT_SECRET (secret)': dearcreative_service_jwt_secret,
+        'AUTH_JWT_SECRET (secret)': dearcreative_service_auth_jwt_secret,
+        'AUTH_SERVICE_KEY (secret)': dearcreative_service_auth_service_key,
         'GHCR_TOKEN (secret)': dearcreative_service_registry_token,
         'GHCR_USER (variable)': dearcreative_service_registry_user
       } | dict2items | selectattr('value', 'equalto', '') | map(attribute='key') | list }}
@@ -17,10 +18,4 @@
     fail_msg: >-
       Missing in the homelab repo (Settings > Secrets and variables > Actions):
       {{ dearcreative_service_missing | join(', ') }}. See docs/dearcreative.md.
-    quiet: true
-
-- name: The JWT secret must be at least 32 characters
-  ansible.builtin.assert:
-    that: dearcreative_service_jwt_secret | trim | length >= 32
-    fail_msg: DEARCREATIVE_JWT_SECRET is shorter than 32 characters.
     quiet: true
